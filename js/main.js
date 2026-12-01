@@ -12,10 +12,11 @@ const FLY = 0.42;          // seconds a thing's picture takes to reach its cubby
 const LEAVE = 320;         // ms a full cubby takes to be carried off
 const LESSON_MS = 2600;    // how long a lesson line stays
 
-// What the browser keeps, with a copy in memory so a visit with storage blocked still plays.
+// What the browser keeps, with a copy in memory so a visit with storage blocked still plays. The
+// copy is read first: once storage is full, what it still holds is older than what was set since.
 const memory = {};
 const store = {
-  get(k) { try { const v = localStorage.getItem(KEY + k); if (v !== null) return JSON.parse(v); } catch { /* blocked or broken */ } return memory[k] ?? null; },
+  get(k) { if (Object.hasOwn(memory, k)) return memory[k]; try { const v = localStorage.getItem(KEY + k); if (v !== null) return JSON.parse(v); } catch { /* blocked or broken */ } return null; },
   set(k, v) { memory[k] = v; try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* full or blocked: memory keeps it */ } },
   del(k) { delete memory[k]; try { localStorage.removeItem(KEY + k); } catch { /* blocked */ } },
 };
@@ -37,7 +38,10 @@ let n = 1, spec = null, level = null, game = null, print = '';
 let mode = 'play';           // 'play', 'won' or 'stuck'
 let tongsOn = false;
 let redrawAt = 0, redrawTimer = 0;
-let taught = store.get('taught') || {};
+let drawn = 0;               // goes up each time the page jumps to the board as it stands (undo, +1, a new room)
+let taught = store.get('taught');
+// Lessons are kept as an object; anything else found in storage is not ours and starts afresh.
+if (!taught || typeof taught !== 'object' || Array.isArray(taught)) taught = {};
 
 function sane(p) {
   const ok = a => Array.isArray(a) ? a.filter(x => Number.isInteger(x) && x >= 1 && x <= LEVELS.length) : [];
@@ -83,6 +87,9 @@ function save() {
 function drawAll(instant = false) {
   clearTimeout(redrawTimer);
   redrawAt = 0;
+  // Drawn at once, the board as it stands: the steps still queued to show earlier picks (a full
+  // cubby carried off, things pulled from the basket, the lamp's rings, the win) no longer apply.
+  if (instant) drawn++;
   drawTop();
   drawShelf(instant);
   drawBasket();
@@ -121,7 +128,7 @@ function drawShelf(instant) {
     if (!e) {
       e = el('div', 'crate' + (instant ? '' : ' enter'));
       e.dataset.q = q;
-    }
+    } else e.classList.remove('enter'); // it slid in already: put back on the shelf below, it would slide in again
     e.classList.remove('leave');
     if (!c) {
       e.className = 'crate empty';
@@ -240,17 +247,18 @@ function tap(x, y) {
   if (tongsOn) { tongsOn = false; document.body.classList.remove('tongs-on'); }
   buzz.tick();
   stage.sync(game.st);
-  show(events, before, from);
+  const shown = show(events, before, from);
   save();
   drawTop();
   drawTools();
-  after();
+  after(shown);
 }
 
 // Show what a pick did: the thing flies to its cubby or the basket; a full cubby is carried off and
 // the next slides in, and what waited for it flies over from the basket. The page is redrawn from
-// the board once the pictures land (the board itself has already moved on).
+// the board once the pictures land (the board itself has already moved on). Returns the ms it takes.
 function show(events, before, from) {
+  const was = drawn;
   let t = FLY * 1000;
   let basketIndex = before.basket.length;
   for (let i = 0; i < events.length; i++) {
@@ -273,6 +281,7 @@ function show(events, before, from) {
       const pulls = [];
       for (let j = i + 1; j < events.length && events[j].t !== 'filled'; j++) if (events[j].t === 'pulled') pulls.push(events[j].id);
       setTimeout(() => {
+        if (was !== drawn) return;
         const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
         if (c) { c.innerHTML = c.innerHTML.replace(/>\d+\/\d+</, '>Full<'); c.classList.add('leave'); }
         sound.done();
@@ -286,6 +295,7 @@ function show(events, before, from) {
       clearTimeout(redrawTimer);
       redrawAt = performance.now() + t + 50;
       setTimeout(() => {
+        if (was !== drawn) return;
         const at = pulls.map(id => slotRect(before.basket.indexOf(id)));
         drawAll();
         pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
@@ -294,21 +304,23 @@ function show(events, before, from) {
       t += 420;
     }
   }
+  return t;
 }
 
-function after() {
+// `shown`: the ms the pick takes to show (from show()).
+function after(shown) {
   const st = game.st;
-  if (won(st)) return setTimeout(win, FLY * 1000 + 250);
+  if (won(st)) return win(shown + 250);
   if (stuck(st)) return setTimeout(() => { if (stuck(game.st) && mode === 'play') showStuck(); }, FLY * 1000 + 200);
   if (st.basket.length > 0 && !taught.basket) { learnt('basket'); return say('No open cubby wants it yet, so it waits in the basket.', LESSON_MS); }
   teachStart();
 }
 
-// The room is tidy: keep it, cheer, and offer the next room. `again` shows the card once more
-// (back from the room list) without counting or cheering a second time.
-function win(again = false) {
-  if ((mode === 'won' && !again) || !won(game.st)) return;
-  if (again) return winCard();
+// The room is tidy: keep it at once, so a reload, a room switch or an undo before the cheer cannot
+// lose it (a reload goes on to the next room), then cheer and offer the next room `wait` ms on,
+// once the pictures in flight have landed.
+function win(wait) {
+  if (mode === 'won' || !won(game.st)) return;
   mode = 'won';
   const clean = game.clean;
   if (!progress.cleared.includes(n)) progress.cleared.push(n);
@@ -316,8 +328,7 @@ function win(again = false) {
   store.set('progress', progress);
   store.del(`game.${n}`);
   store.set('reached', Math.max(n + 1, store.get('reached') || 1));
-  fx.party();
-  sound.win();
+  store.set('at', Math.min(LEVELS.length, n + 1));
   say('');
   drawTools();
   const last = n === LEVELS.length;
@@ -328,8 +339,10 @@ function win(again = false) {
       ...(last ? [] : [{ text: 'Next room', go: true, run: () => startLevel(n + 1) }]),
       { text: 'All rooms', run: openRooms, go: last },
     ], clean ? `<div class="stars" role="img" aria-label="A star: tidied with no helpers">${STAR}</div>` : '');
-  winCard();
+  const was = drawn;
+  setTimeout(() => { if (was !== drawn) return; fx.party(); sound.win(); winCard(); }, wait);
 }
+// The win card, kept to show once more back from the room list, without counting or cheering again.
 let winCard = () => {};
 
 function showStuck() {
@@ -400,7 +413,9 @@ function setTongs(on) {
   tongsOn = on;
   document.body.classList.toggle('tongs-on', on);
   drawTools();
-  teachStart();
+  // Put down unused (say, chosen on the Basket full card), the board may still be stuck: then the
+  // card comes back, as it does after +1.
+  if (!on && stuck(game.st)) showStuck(); else teachStart();
 }
 
 function lamp() {
@@ -414,9 +429,11 @@ function lamp() {
   if (h.slot) { $('slot').classList.add('lit'); setTimeout(() => $('slot').classList.remove('lit'), 3000); return say('The lamp says: take one more basket slot (+1).', LESSON_MS); }
   stage?.glow(h.id, 4);
   // Rings over it too, so it shows however small it is or wherever it hides.
-  for (let k = 0; k < 6; k++) setTimeout(() => { if (stage && game.st.where[h.id] === 0) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
+  const was = drawn;
+  for (let k = 0; k < 6; k++) setTimeout(() => { if (was === drawn && stage && game.st.where[h.id] === 0) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
   if (h.tongs) { $('tongs').classList.add('lit'); setTimeout(() => $('tongs').classList.remove('lit'), 3000); return say('The lamp says: use the tongs on the glowing thing.', LESSON_MS); }
-  say(h.sure ? 'The lamp lights a safe pick.' : 'The lamp lights one that fits a cubby.', 2200);
+  // Not sure of a win: the pick may fit no open cubby yet, and then it waits in the basket.
+  say(h.sure ? 'The lamp lights a safe pick.' : fits(game.st, h.id) ? 'The lamp lights one that fits a cubby.' : 'The lamp lights one for the next cubby. It waits in the basket.', 2200);
 }
 
 // ---- all rooms -------------------------------------------------------------------------------
@@ -474,15 +491,21 @@ function wire() {
   $('slot').addEventListener('click', () => { sound.unlock(); widenBasket(); });
   $('again').addEventListener('click', () => { sound.unlock(); if (game.moves.length || game.undos || game.lamps) restart(); });
   $('rooms').addEventListener('click', () => { sound.unlock(); openRooms(); });
-  $('rooms-close').addEventListener('click', () => { $('rooms-page').hidden = true; if (mode === 'won') win(true); });
+  // Back from the room list, the card it covered (a win or a full basket) comes back.
+  $('rooms-close').addEventListener('click', () => {
+    $('rooms-page').hidden = true;
+    if (mode === 'won') winCard();
+    else if (mode === 'stuck') { $('card-veil').hidden = false; $('card-opts').querySelector('.go')?.focus({ preventScroll: true }); }
+  });
   const snd = $('sound');
   const setSound = on => { sound.on = on; buzz.on = on; snd.setAttribute('aria-pressed', String(on)); store.set('sound', on); };
   setSound(store.get('sound') !== false);
   snd.addEventListener('click', () => { sound.unlock(); setSound(!sound.on); });
   window.addEventListener('resize', () => { fx.resize(); stage?.resize(); drawBasket(); });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { if (!$('rooms-page').hidden) $('rooms-page').hidden = true; else if (tongsOn) setTongs(false); }
-    if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); }
+    if (e.key === 'Escape') { if (!$('rooms-page').hidden) $('rooms-close').click(); else if (tongsOn) setTongs(false); }
+    // No undo behind the room list: the room it would change is out of sight.
+    if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); if ($('rooms-page').hidden) undo(); }
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); else checkForUpdate(); });
   window.addEventListener('pagehide', save);
@@ -507,7 +530,8 @@ function paint() {
   const want = Object.keys(KINDS).filter(k => !pics[k]);
   if (!want.length || !stage) return;
   Object.assign(pics, stage.pictures(want));
-  for (const k of want) { const im = new Image(); im.src = pics[k]; imgs[k] = im; }
+  // No picture (the stage could not draw them): no image either, rather than one asking for 'undefined'.
+  for (const k of want) { if (!pics[k]) continue; const im = new Image(); im.src = pics[k]; imgs[k] = im; }
   drawShelf(true);
   drawBasket();
 }

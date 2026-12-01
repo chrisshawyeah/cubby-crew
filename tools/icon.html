@@ -19,9 +19,16 @@ const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w
 g.fillStyle = 'rgba(31,37,71,0.16)'; rr(70, 250, 372, 210, 48); g.fill();
 g.fillStyle = '#ffe48a'; rr(70, 236, 372, 210, 48); g.fill();
 g.fillStyle = 'rgba(0,0,0,0.08)'; rr(70, 400, 372, 46, 30); g.fill();
-const draw = (src, x, y, s) => new Promise(res => { const im = new Image(); im.onload = () => { g.drawImage(im, x, y, s, s); res(); }; im.src = src; });
-await draw(pics.book, 78, 214, 180);
-await draw(pics.ball, 262, 214, 170);
-await draw(pics.duck, 140, 56, 236);
+// A picture that fails to load (pictures() returns none when its renderer fails) stops the page with
+// the error in its title, so a capture waiting for 'ready' fails at once instead of hanging.
+const draw = (src, x, y, s) => new Promise((res, rej) => { const im = new Image(); im.onload = () => { g.drawImage(im, x, y, s, s); res(); }; im.onerror = () => rej(new Error(`no picture: ${src}`)); im.src = src; });
+try {
+  await draw(pics.book, 78, 214, 180);
+  await draw(pics.ball, 262, 214, 170);
+  await draw(pics.duck, 140, 56, 236);
+} catch (err) {
+  document.title = `failed: ${err.message}`;
+  throw err;
+}
 document.title = 'ready';
 </script>

@@ -1,9 +1,9 @@
 // Every sound is made on the spot with the Web Audio API; there are no sound files.
 // The sound button in the top bar sets `on` for both the sounds and the buzz (js/main.js).
 
-// Ordinary pops are soft, low and nearly the same note, and however many shots land (the pads
-// fire about 30 shots a second each) at most one sounds every POP_GAP seconds. The bright rising
-// notes are kept for a crew member finishing, a colour cleared and a level won.
+// Ordinary pops are soft, low and nearly the same note, and however many things land at once at
+// most one sounds every POP_GAP seconds. The bright rising notes are kept for a full cubby, a
+// helper and a tidy room.
 const POPS = [392, 440, 392, 415.3];
 const POP_GAP = 0.11; // about 9 pops a second at most
 const VOLUME = 0.5;
@@ -28,7 +28,8 @@ export class Sound {
     g.linearRampToValueAtTime(this._on ? VOLUME : 0, t + 0.005);
   }
 
-  // Browsers start audio only after a tap.
+  // Browsers start audio only after a tap. iOS can also leave it 'interrupted' (a call, the lock
+  // screen, another app), so a tap brings it back from anything but running.
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -38,7 +39,7 @@ export class Sound {
       this.master.gain.value = this._on ? VOLUME : 0;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state !== 'running') this.ctx.resume();
   }
 
   tone(freq, dur, { type = 'sine', vol = 0.3, slide = 0, delay = 0 } = {}) {
@@ -67,17 +68,11 @@ export class Sound {
     this.tone(POPS[this.popIndex], 0.06, { type: 'triangle', vol: 0.1, slide: 1.3 });
   }
 
-  send() { this.tone(330, 0.12, { vol: 0.25, slide: 1.8 }); }
   done() { this.tone(784, 0.1, { vol: 0.16 }); this.tone(1046, 0.14, { vol: 0.14, delay: 0.07 }); }
-  star(k) { this.tone([988, 1175, 1568][k] || 1568, 0.12, { vol: 0.14, delay: 0.25 + k * 0.25 }); }
-  clear() { [659, 880, 1175, 1568].forEach((f, i) => this.tone(f, 0.16, { type: 'triangle', vol: 0.17, delay: i * 0.06 })); }
   reveal() { [1318, 1568, 2093].forEach((f, i) => this.tone(f, 0.09, { vol: 0.08, delay: i * 0.05 })); }
   nope() { this.tone(220, 0.12, { type: 'square', vol: 0.06 }); }
   undo() { this.tone(523, 0.1, { vol: 0.14, slide: 0.6 }); }
   win() { [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.22, { type: 'triangle', vol: 0.2, delay: i * 0.09 })); }
-  allClear() {
-    [523, 659, 784, 1046, 784, 1046, 1318, 1568, 2093].forEach((f, i) => this.tone(f, 0.26, { type: 'triangle', vol: 0.2, delay: i * 0.11 }));
-  }
   jam() { [392, 330, 262].forEach((f, i) => this.tone(f, 0.25, { type: 'triangle', vol: 0.18, delay: i * 0.14 })); }
 }
 

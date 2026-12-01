@@ -40,8 +40,9 @@ export function play(level, who, seed, helped = false) {
   for (let guard = 0; guard < 2000; guard++) {
     if (won(st)) return { win: true, helpers: used };
     if (helped && lamps < level.helpers.lamp && st.basket.length >= st.slots - 1 && !stuck(st)) {
-      lamps++; used++;
       const h = hint(st, 20000);
+      // As in the game (Game.useLamp), a lamp that lights nothing is not spent.
+      if (h) { lamps++; used++; }
       if (h && h.slot) { st = widen(st).st; continue; }
       if (h) { const r1 = pick(st, h.id, { tongs: !!h.tongs }); if (r1) { st = r1.st; continue; } }
     }

@@ -113,6 +113,31 @@ export const journeys = [
           if (after !== before + 1) throw new Error(`basket slots ${before} -> ${after}`);
         },
       },
+      {
+        caption: "The tongs lift a thing from under another",
+        run: async (ctx: any) => {
+          await ctx.page.locator("#tongs").click({ timeout: 5000 });
+          // A covered thing the tongs may take, at a point where it shows.
+          const id = await ctx.page.evaluate(async () => {
+            const L = await import("./js/logic.js");
+            const { game, stage } = (window as any).cubby;
+            const st = game.st;
+            for (const t of st.level.things) {
+              if (st.where[t.id] !== 0 || L.free(st, t.id) || !L.canPick(st, t.id, { tongs: true }).ok) continue;
+              const p = stage.pointOf(t.id);
+              if (stage.thingAt(p.x, p.y, true) === t.id) return t.id;
+            }
+            return -1;
+          });
+          if (id < 0) throw new Error("no covered thing shows for the tongs");
+          const got = await tapThing(ctx.page, id);
+          const s = await ctx.page.evaluate((id: number) => {
+            const g = (window as any).cubby.game;
+            return { tongs: g.st.used.tongs, where: g.st.where[id], last: g.moves[g.moves.length - 1] };
+          }, id);
+          if (got !== id || s.tongs !== 1 || s.where === 0 || !s.last.tongs) throw new Error(`tongs on thing ${id}: took ${got}, ${JSON.stringify(s)}`);
+        },
+      },
     ],
   },
   {
@@ -128,6 +153,8 @@ export const journeys = [
           await ready(ctx.page);
           for (let k = 0; k < 4; k++) { const id = await choose(ctx.page, "planned"); if (id >= 0) await tapThing(ctx.page, id); }
           const before = await ctx.page.evaluate(() => JSON.stringify((window as any).cubby.game.moves));
+          // With no picks made, the reload would bring back an empty room and prove nothing.
+          if (JSON.parse(before).length !== 4) throw new Error(`4 picks wanted before the reload, made ${before}`);
           await ctx.page.reload();
           await ready(ctx.page);
           const after = await ctx.page.evaluate(() => JSON.stringify((window as any).cubby.game.moves));

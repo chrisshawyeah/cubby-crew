@@ -7,7 +7,12 @@ const config: VerifyConfig = {
   app: { name: "Cubby Crew", kind: "casual 3D room-tidying sorting puzzle game, twelve rooms, no ads" },
   viewport: { width: 1280, height: 800 },
   // The game is WebGL: without the graphics card a headless browser draws one frame every few seconds.
-  browser: { args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] },
+  // Metal exists only on a Mac; elsewhere the software renderer still gives the page a WebGL context.
+  browser: {
+    args: process.platform === "darwin"
+      ? ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+      : ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+  },
   quality: {
     pages: ["/cubby-crew/", "/cubby-crew/?level=12"],
     crawl: false,

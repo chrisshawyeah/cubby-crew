@@ -13,6 +13,8 @@ source "$HERE/signing.env"
 DEVICE="${ASKED_DEVICE:-$DEVICE}"
 BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
 TMP=$(mktemp -d)
+# The decoded profile names the team and the phones, so it goes when the script ends, however it ends.
+trap 'rm -rf "$TMP"' EXIT
 
 security cms -D -i "$PROFILE" > "$TMP/profile.plist"
 /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$TMP/profile.plist" > "$TMP/entitlements.plist"

@@ -19,10 +19,11 @@ const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
 const which = nums.length ? nums : LEVELS.map((_, i) => i + 1);
 const FILE = new URL('../js/levels.js', import.meta.url);
 
-// How far a measure is from its bands, for "the one that misses least".
+// How far a measure is from its bands, for "the one that misses least". A check it left out counts
+// as no miss, so for a measure that stopped early this is the least it can miss by.
 function distance(spec, m) {
-  const off = (v, [lo, hi]) => (v === undefined ? 1 : v < lo ? lo - v : v > hi ? v - hi : 0);
-  return (m.needs !== spec.needs ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
+  const off = (v, [lo, hi]) => (v === undefined ? 0 : v < lo ? lo - v : v > hi ? v - hi : 0);
+  return (m.needs !== undefined && m.needs !== spec.needs ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
 }
 
 for (const n of which) {
@@ -32,13 +33,16 @@ for (const n of which) {
     const s = { ...spec, seed };
     let m;
     try { m = measure(s, 300, true); } catch { continue; }
-    const miss = misses(s, m);
+    let miss = misses(s, m);
     if (!miss.length) {
       count++;
       if (list) { console.log(`level ${n} seed ${seed}: needs ${m.needs} reader ${pct(m.reader)} helped ${pct(m.helped)} random ${pct(m.random)} things ${m.things}`); continue; }
       found = { seed, m };
       break;
     }
+    // One that stopped early and might still be the nearest is measured in full, so the nearest is
+    // always weighed on every check.
+    if (!list && m.helped === undefined && (!best || distance(s, m) < best.d)) { m = measure(s, 300); miss = misses(s, m); }
     const d = distance(s, m);
     if (!best || d < best.d) best = { seed, m, d, miss };
   }

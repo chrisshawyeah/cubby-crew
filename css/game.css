@@ -70,7 +70,6 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .crate.enter { animation: crate-in 0.35s cubic-bezier(.2, 1.4, .4, 1); }
 .crate.leave { animation: crate-out 0.32s ease-in forwards; }
 .crate.bump { animation: bump 0.22s; }
-.crate.lit { outline: 3px solid #fff; box-shadow: 0 0 0 6px rgba(255, 210, 63, 0.75); }
 @keyframes crate-in { from { transform: translateX(40px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes crate-out { to { transform: translateY(-40px) scale(0.7); opacity: 0; } }
 @keyframes bump { 50% { transform: scale(1.08); } }
@@ -98,7 +97,6 @@ body.tongs-on #room { cursor: crosshair; }
 }
 .slot img { width: 40px; height: 40px; }
 .slot.extra { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 2px #36c46f inset; }
-.slot.pop { animation: bump 0.2s; }
 .basket.full .slot { background: #ffe1e1; }
 .basket.full { animation: wobble 0.4s; }
 @keyframes wobble { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
@@ -176,5 +174,5 @@ body.tongs-on #room { cursor: crosshair; }
   .tool { height: 50px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .crate.enter, .crate.leave, .crate.bump, .slot.pop, .basket.full, .card { animation: none; }
+  .crate.enter, .crate.leave, .crate.bump, .basket.full, .card { animation: none; }
 }

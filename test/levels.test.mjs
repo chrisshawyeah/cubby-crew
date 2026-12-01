@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
 import { KINDS, ROOMS } from '../js/models.js';
-import { cellPixels, MIN_TAP } from '../js/view.js';
+import { cellPixels, frame, reach, MIN_TAP } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
 test('there are at least 10 levels, each with its room, its kinds and its helpers', () => {
@@ -32,9 +32,24 @@ test('within a level no two kinds share a main colour, so shape and colour both 
   }
 });
 
-test('on a phone 390 pixels wide every thing is at least 44 pixels across', () => {
+// The room's canvas at the three sizes verify/config.ts checks, measured in a browser (1 December
+// 2026): a phone of 390 by 844, a laptop of 1280 by 800 and a short laptop of 1280 by 600.
+const STAGES = { phone: [390, 515], laptop: [520, 471], 'short-laptop': [520, 309] };
+
+test('every room, framed for its tallest stack, shows that stack whole at each size verify checks', () => {
   for (const spec of LEVELS) {
-    const px = cellPixels(390, 500, spec.grid);
+    const top = reach(deal(spec));
+    for (const [id, [w, h]] of Object.entries(STAGES)) {
+      const { halfH } = frame(w, h, spec.grid, top);
+      assert.ok(halfH > top, `${spec.name} on the ${id}: the top cube at ${top.toFixed(2)}, the view's top at ${halfH.toFixed(2)}`);
+    }
+  }
+});
+
+test('on the phone every floor cell is at least 44 pixels across', () => {
+  const [w, h] = STAGES.phone;
+  for (const spec of LEVELS) {
+    const px = cellPixels(w, h, spec.grid, reach(deal(spec)));
     assert.ok(px >= MIN_TAP, `${spec.name}: ${px.toFixed(1)} px`);
   }
 });

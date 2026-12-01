@@ -5,9 +5,8 @@
 // shelf or the basket) and what rested on a thing taken with the tongs drops down.
 import * as THREE from 'three';
 import { COLORS, ROOMS, thingVoxels, heightOf, furniture } from './models.js';
-import { PITCH, WALL_H, frame } from './view.js';
+import { PITCH, WALL_H, LIFT, V, frame, reach } from './view.js';
 
-export const V = 1 / 5;          // a voxel, as a part of a floor cell: a thing (5 across) fills its cell
 const SHADE = 0.52;              // how dark a covered thing is
 const GRAVITY = 30;
 const TAP_SLOP = 30;             // pixels: a tap that misses every thing takes the nearest free one this close
@@ -52,7 +51,10 @@ export class Stage {
   // its furniture), with the board as it stands.
   setLevel(level, spec, st) {
     const roomName = spec.room;
-    for (const m of [...this.world.children]) { this.world.remove(m); m.geometry !== this.cubeGeo && m.geometry?.dispose(); }
+    for (const m of [...this.world.children]) { this.world.remove(m); m.geometry !== this.cubeGeo && m.geometry?.dispose(); m.dispose?.(); }
+    // The lamp's glow and any shake belong to the room that was; ids start again in this one.
+    this.glowId = -1; this.glowUntil = 0;
+    this.shakes.clear();
     this.level = level;
     const [W, D] = level.grid;
     this.W = W; this.D = D;
@@ -114,6 +116,7 @@ export class Stage {
     this.gone = level.things.map(() => false);
     this.shadow.scale.set((W + D) * 0.95, (W + D) * 0.95, 1);
     this.shadow.position.y = -1.4;
+    this.top = reach(level);
     this.sync(st, false);
     this.fit();
   }
@@ -151,6 +154,9 @@ export class Stage {
       this.runs[t.id].rest = rest;
     }
     this.free = things.map(t => st.where[t.id] === 0 && this.level.over[t.id].every(j => st.where[j] !== 0));
+    // Place the cubes now rather than on the next frame, so a tap or a check before that frame finds
+    // each thing where it stands, not as a cube at the middle of the floor.
+    this.writeThings();
     this.dirty = true;
   }
 
@@ -202,7 +208,7 @@ export class Stage {
   // changes size while it turns.
   fit() {
     if (!this.W) return;
-    const { halfW, halfH } = frame(this.w, this.h, [this.W, this.D]);
+    const { halfW, halfH } = frame(this.w, this.h, [this.W, this.D], this.top);
     Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
     this.camera.updateProjectionMatrix();
     this.place();
@@ -211,9 +217,8 @@ export class Stage {
   place() {
     this.viewDirty = true;
     const d = 20;
-    const lift = (WALL_H * 0.5 - 0.3) * 0.5;
-    this.camera.position.set(Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + lift, Math.cos(this.yaw) * Math.cos(PITCH) * d);
-    this.camera.lookAt(0, lift, 0);
+    this.camera.position.set(Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + LIFT, Math.cos(this.yaw) * Math.cos(PITCH) * d);
+    this.camera.lookAt(0, LIFT, 0);
     // The two walls on the far side from the camera stand; the near two are left out.
     if (this.walls) {
       const cx = Math.sin(this.yaw), cz = Math.cos(this.yaw);
@@ -229,7 +234,7 @@ export class Stage {
   // The thing under a point on the screen (client pixels): the nearest one the ray meets, or, when
   // that one has something on it (it cannot be taken), a free one further along the same ray; when
   // the ray meets none, the nearest free one within TAP_SLOP pixels. -1 for none. With `any` (the
-  // tongs), simply the nearest one the ray meets.
+  // tongs), simply the nearest one the ray meets, or the nearest one of any within TAP_SLOP.
   thingAt(px, py, any = false) {
     if (!this.level) return -1;
     const r = this.canvas.getBoundingClientRect();
@@ -246,7 +251,7 @@ export class Stage {
     if (first >= 0) return first;
     let best = -1, bestD = TAP_SLOP;
     for (const t of this.level.things) {
-      if (this.gone[t.id] || !this.free[t.id]) continue;
+      if (this.gone[t.id] || (!any && !this.free[t.id])) continue;
       const p = this.screenOf(t.id);
       const d = Math.hypot(p.x - px, p.y - py);
       if (d < bestD) { bestD = d; best = t.id; }
@@ -277,9 +282,6 @@ export class Stage {
     const r = this.canvas.getBoundingClientRect();
     return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
   }
-
-  // How many pixels a floor cell is across on the screen now.
-  cellPixels() { return this.w / (this.camera.right - this.camera.left); }
 
   render(dt) {
     this.time += dt;

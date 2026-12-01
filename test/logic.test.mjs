@@ -4,6 +4,7 @@ import {
   deal, start, pick, widen, canPick, free, freeThings, fits, stuck, won, solve, needs, hint, Game, levelPrint, RULES, overlaps, upNext,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
+import { play } from '../tools/players.mjs';
 
 // A level by hand: things bottom first ({ kind, x, z } in half-cells), the line of cubbies, and settings.
 function make(things, queue, { open = 1, basket = 1, helpers = {} } = {}) {
@@ -58,8 +59,9 @@ test('never two cubbies of one kind side by side on the shelf at the start, nor 
     const L = deal(spec);
     for (let q = 1; q < L.queue.length; q++) {
       const near = L.queue.slice(Math.max(0, q - L.open + 1), q).map(c => c.kind);
-      // A line can run out of other kinds near its end; elsewhere it never repeats inside the window.
-      if (q < L.queue.length - L.open) assert.ok(!near.includes(L.queue[q].kind), `${spec.name}: cubby ${q}`);
+      // The shelf at the start never repeats a kind. Further on, a line can run out of other kinds near
+      // its end; elsewhere it never repeats inside the window.
+      if (q < Math.max(L.open, L.queue.length - L.open)) assert.ok(!near.includes(L.queue[q].kind), `${spec.name}: cubby ${q}`);
     }
   }
 });
@@ -143,6 +145,92 @@ test('the lamp lights a pick from which the room can still be tidied', () => {
   const h = hint(start(L));
   assert.equal(h.id, 1);
   assert.ok(h.sure);
+});
+
+// A line of moves from the start, played on a fresh board: does it tidy the room?
+const tidies = (L, line) => {
+  let st = start(L);
+  for (const m of line) { const r = m.slot ? widen(st) : pick(st, m.id, { tongs: !!m.tongs }); if (!r) return false; st = r.st; }
+  return won(st);
+};
+
+test('the planner tries the tongs before the basket is full, and on a covered thing that goes to the basket', () => {
+  // The second ball rests on the book and the plant, the first ball on it. Taking the free ball fills
+  // the one-slot basket and nothing can follow. The tongs on the second ball, while the basket is
+  // still empty, basket it and free the book and the plant; the ball cubby then takes both balls.
+  const L = make(
+    [{ kind: 'book', x: 0, z: 0 }, { kind: 'plant', x: 0, z: 2 }, { kind: 'ball', x: 1, z: 1 }, { kind: 'ball', x: 2, z: 1 }],
+    [{ kind: 'book', size: 1 }, { kind: 'plant', size: 1 }, { kind: 'ball', size: 2 }],
+    { helpers: { tongs: 1 } },
+  );
+  const r = solve(start(L), { tongs: 1 });
+  assert.ok(r.win && !r.gaveUp);
+  assert.deepEqual(r.line[0], { id: 2, tongs: true });
+  assert.ok(tidies(L, r.line));
+  assert.equal(needs(L).total, 1);
+});
+
+test('the planner tries every order when two cubbies of one kind can be open at once', () => {
+  // Three books lie under a plant under a ball; an apple and a book lie free. The apple first fills its
+  // cubby and opens the three-book cubby left of the one-book cubby, so the free book goes there and
+  // the one-book cubby never fills: stuck. The book first fills the one-book cubby, then the apple
+  // opens the plant cubby and it all goes away, with no helper.
+  const L = make(
+    [{ kind: 'book', x: 0, z: 0 }, { kind: 'book', x: 0, z: 0 }, { kind: 'book', x: 0, z: 0 }, { kind: 'plant', x: 0, z: 0 }, { kind: 'ball', x: 0, z: 0 },
+      { kind: 'apple', x: 6, z: 0 }, { kind: 'book', x: 9, z: 0 }],
+    [{ kind: 'apple', size: 1 }, { kind: 'book', size: 1 }, { kind: 'book', size: 3 }, { kind: 'plant', size: 1 }, { kind: 'ball', size: 1 }],
+    { open: 2 },
+  );
+  const r = solve(start(L));
+  assert.ok(r.win);
+  assert.ok(tidies(L, r.line));
+  assert.equal(needs(L)?.total, 0);
+});
+
+test('the lamp lights nothing, and is not spent, on a room the planner has proven lost', () => {
+  const L = trap();
+  const g = new Game(L);
+  g.play({ id: 3 }); // the wrong book: no way through from here (see the planner test above)
+  assert.equal(hint(g.st), null);
+  assert.equal(g.useLamp(), null);
+  assert.equal(g.lamps, 0);
+});
+
+test('the helped test player spends a lamp only when it lights something, as the game does', () => {
+  // The apple lies under the book and the ball, and the one-slot basket takes only one of them: lost
+  // from the start, so the lamp lights nothing.
+  const L = make(
+    [{ kind: 'apple', x: 2, z: 0 }, { kind: 'book', x: 1, z: 0 }, { kind: 'ball', x: 3, z: 0 }],
+    [{ kind: 'apple', size: 1 }, { kind: 'book', size: 1 }, { kind: 'ball', size: 1 }],
+  );
+  assert.deepEqual(play(L, 'reader', 1, true), { win: false, helpers: 0 });
+});
+
+test('the planner finds the fewest helpers among every mix the level gives', () => {
+  // Two +1s tidy this room and no fewer helpers do; two tongs and a +1 tidy it too, so trying that mix
+  // before two +1s would count three.
+  const a = make(
+    [{ kind: 'c', x: 1, z: 1 }, { kind: 'b', x: 3, z: 1 }, { kind: 'b', x: 1, z: 1 }, { kind: 'd', x: 2, z: 1 }, { kind: 'a', x: 3, z: 2 }, { kind: 'd', x: 1, z: 0 }, { kind: 'c', x: 1, z: 1 }],
+    [{ kind: 'a', size: 1 }, { kind: 'b', size: 2 }, { kind: 'c', size: 2 }, { kind: 'd', size: 2 }],
+    { helpers: { tongs: 2, slot: 2 } },
+  );
+  const n = needs(a);
+  assert.deepEqual([n.tongs, n.slot, n.total, n.sure], [0, 2, 2, true]);
+  // Four things rest on the first, the basket takes one, and there are no tongs: it takes three +1s.
+  const b = make(
+    [{ kind: 'a', x: 2, z: 2 }, { kind: 'b', x: 1, z: 2 }, { kind: 'c', x: 3, z: 2 }, { kind: 'd', x: 2, z: 1 }, { kind: 'e', x: 2, z: 3 }],
+    ['a', 'b', 'c', 'd', 'e'].map(kind => ({ kind, size: 1 })),
+    { helpers: { slot: 3 } },
+  );
+  assert.equal(needs(b)?.total, 3);
+});
+
+test('tongs on a free thing are not spent: nothing rests on it', () => {
+  const L = trap();
+  L.helpers.tongs = 1;
+  const r = pick(start(L), 3, { tongs: true }); // the far book, free
+  assert.equal(r.st.used.tongs, 0);
+  assert.ok(pick(r.st, 0, { tongs: true }), 'the tongs are still there for a covered thing');
 });
 
 test('a game undoes, saves and comes back exactly; a save from another level or rules is turned down', () => {

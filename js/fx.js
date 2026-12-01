@@ -1,6 +1,10 @@
 // The flat effects layer over everything (from Crumble Crew): a thing's picture flying from the
 // room to its cubby or the basket, puffs and rings, and confetti.
 
+// A player who asks for less motion gets no rings or confetti; the pictures still fly, since they
+// show where each thing went.
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 export class Fx {
   constructor(canvas) {
     this.canvas = canvas;
@@ -27,12 +31,14 @@ export class Fx {
 
   // A ring at (x, y) growing from r0 to r1 pixels over `life` seconds as it fades.
   ring(x, y, color, r0, r1, life, width) {
+    if (calm()) return;
     if (this.rings.length > 80) this.rings.shift();
     this.rings.push({ x, y, color, r0, r1, life, max: life, width, dots: 0 });
   }
 
   // A crew member leaves: a puff of its colour, with a few sparks thrown out.
   poof(x, y, color) {
+    if (calm()) return;
     this.ring(x, y, color, 10, 40, 0.32, 5);
     this.rings[this.rings.length - 1].dots = 7;
   }
@@ -40,6 +46,7 @@ export class Fx {
   get busy() { return this.flies.length > 0 || this.confetti.length > 0 || this.rings.length > 0; }
 
   party() {
+    if (calm()) return;
     const colors = ['#ff4b5c', '#ffd23f', '#36c46f', '#3f7cff', '#ff6fb3', '#9a5cf5', '#ff9a2e', '#1fc6bd'];
     for (let k = 0; k < 140; k++) {
       this.confetti.push({
@@ -52,6 +59,11 @@ export class Fx {
   }
 
   update(dt) {
+    // An empty layer stays empty: it is cleared only while something is drawn or was drawn last time,
+    // so a still screen costs the phone nothing here either.
+    const busy = this.busy;
+    if (!busy && !this.drew) return;
+    this.drew = busy;
     const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
