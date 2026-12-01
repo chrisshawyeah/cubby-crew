@@ -248,11 +248,13 @@ function tap(x, y) {
 }
 
 // Show what a pick did: the thing flies to its cubby or the basket; a full cubby is carried off and
-// the next slides in, and what waited for it flies over from the basket.
+// the next slides in, and what waited for it flies over from the basket. The page is redrawn from
+// the board once the pictures land (the board itself has already moved on).
 function show(events, before, from) {
   let t = FLY * 1000;
   let basketIndex = before.basket.length;
-  for (const ev of events) {
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
     if (ev.t === 'cubby') {
       const kind = level.things[ev.id].kind, spot = ev.spot;
       fx.fly(imgs[kind], from.x, from.y, () => crateRect(spot), {
@@ -261,12 +263,15 @@ function show(events, before, from) {
       fx.ring(from.x, from.y, '#ffffff', 6, 26, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'basket') {
-      const kind = level.things[ev.id].kind, i = basketIndex++;
-      fx.fly(imgs[kind], from.x, from.y, () => slotRect(i), { onEnd: () => sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }) });
+      const kind = level.things[ev.id].kind, k = basketIndex++;
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }) });
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
       const spot = ev.spot;
+      // What the cubby that opens next takes out of the basket.
+      const pulls = [];
+      for (let j = i + 1; j < events.length && events[j].t !== 'filled'; j++) if (events[j].t === 'pulled') pulls.push(events[j].id);
       setTimeout(() => {
         const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
         if (c) { c.innerHTML = c.innerHTML.replace(/>\d+\/\d+</, '>Full<'); c.classList.add('leave'); }
@@ -275,17 +280,18 @@ function show(events, before, from) {
         fx.poof(p.x, p.y, '#36c46f');
       }, t);
       t += LEAVE;
-      redrawSoon(t);
-    } else if (ev.t === 'pulled') {
-      const kind = level.things[ev.id].kind, spot = ev.spot;
-      const k = before.basket.indexOf(ev.id);
+      if (!pulls.length) { redrawSoon(t); continue; }
+      // No redraw until the pulled things have left their slots: read where they sit, then redraw
+      // (the new cubby slides in, the basket closes up) and fly them over.
+      clearTimeout(redrawTimer);
+      redrawAt = performance.now() + t + 50;
       setTimeout(() => {
-        const p = slotRect(k);
-        const s = $('basket').querySelectorAll('.slot')[k];
-        if (s) s.innerHTML = '';
-        fx.fly(imgs[kind], p.x, p.y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() });
-      }, t + 30);
-      redrawSoon(t + 30 + 380);
+        const at = pulls.map(id => slotRect(before.basket.indexOf(id)));
+        drawAll();
+        pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
+        redrawSoon(420);
+      }, t);
+      t += 420;
     }
   }
 }
@@ -298,8 +304,11 @@ function after() {
   teachStart();
 }
 
-function win() {
-  if (mode === 'won' || !won(game.st)) return;
+// The room is tidy: keep it, cheer, and offer the next room. `again` shows the card once more
+// (back from the room list) without counting or cheering a second time.
+function win(again = false) {
+  if ((mode === 'won' && !again) || !won(game.st)) return;
+  if (again) return winCard();
   mode = 'won';
   const clean = game.clean;
   if (!progress.cleared.includes(n)) progress.cleared.push(n);
@@ -313,13 +322,15 @@ function win() {
   drawTools();
   const last = n === LEVELS.length;
   const all = progress.cleared.length === LEVELS.length;
-  card(last && all ? 'Every room is tidy!' : 'Room tidy!',
+  winCard = () => card(last && all ? 'Every room is tidy!' : 'Room tidy!',
     `${spec.name}, all ${total(game.st)} things put away.` + (clean ? ' No helpers used.' : ''),
     [
       ...(last ? [] : [{ text: 'Next room', go: true, run: () => startLevel(n + 1) }]),
       { text: 'All rooms', run: openRooms, go: last },
     ], clean ? `<div class="stars" role="img" aria-label="A star: tidied with no helpers">${STAR}</div>` : '');
+  winCard();
 }
+let winCard = () => {};
 
 function showStuck() {
   if (mode !== 'play' || !stuck(game.st)) return;
@@ -463,7 +474,7 @@ function wire() {
   $('slot').addEventListener('click', () => { sound.unlock(); widenBasket(); });
   $('again').addEventListener('click', () => { sound.unlock(); if (game.moves.length || game.undos || game.lamps) restart(); });
   $('rooms').addEventListener('click', () => { sound.unlock(); openRooms(); });
-  $('rooms-close').addEventListener('click', () => { $('rooms-page').hidden = true; });
+  $('rooms-close').addEventListener('click', () => { $('rooms-page').hidden = true; if (mode === 'won') win(true); });
   const snd = $('sound');
   const setSound = on => { sound.on = on; buzz.on = on; snd.setAttribute('aria-pressed', String(on)); store.set('sound', on); };
   setSound(store.get('sound') !== false);

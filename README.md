@@ -133,6 +133,10 @@ opening `index.html` straight from the disk does not work):
 A push to `main` runs the tests and puts the game live at the link above, with the commit stamped
 into the page (`<meta name="build">`).
 
+`verify/journeys.ts` holds three journeys for the video-verify engine, played on the live page with
+real clicks where each thing shows (`window.cubby.stage.pointOf`): tidy the bedroom, run out of room
+in the treehouse and get out with the helpers, and come back to a half-tidied kitchen after a reload.
+
 ## Where it comes from
 
 An original game in the room-tidying sorting genre. It shares the genre's idea (tap clutter into
