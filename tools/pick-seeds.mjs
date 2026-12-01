@@ -1,0 +1,60 @@
+// Picks a seed for a level: the first, from 1 up, whose deal passes the level's checks (needs,
+// reader, helped in js/levels.js), playing each candidate the way the tests do.
+//   node tools/pick-seeds.mjs 7              level 7: prints the seed and its measures
+//   node tools/pick-seeds.mjs 7 --write      ... and writes it into js/levels.js
+//   node tools/pick-seeds.mjs --write        every level
+//   node tools/pick-seeds.mjs 7 --list       every passing seed up to --upto (default 400), picks none
+//   node tools/pick-seeds.mjs 7 --set='{"flip":0.6}'   tries other settings without editing the file
+// When no seed passes it prints the one that misses least, and writes nothing for that level.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { LEVELS } from '../js/levels.js';
+import { measure, misses, pct } from './players.mjs';
+
+const args = process.argv.slice(2);
+const flag = name => args.find(a => a.startsWith(`--${name}`));
+const write = !!flag('write'), list = !!flag('list');
+const upto = Number(flag('upto')?.split('=')[1] || 400);
+const set = flag('set') ? JSON.parse(flag('set').slice(6)) : {};
+const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
+const which = nums.length ? nums : LEVELS.map((_, i) => i + 1);
+const FILE = new URL('../js/levels.js', import.meta.url);
+
+// How far a measure is from its bands, for "the one that misses least".
+function distance(spec, m) {
+  const off = (v, [lo, hi]) => (v === undefined ? 1 : v < lo ? lo - v : v > hi ? v - hi : 0);
+  return (m.needs !== spec.needs ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
+}
+
+for (const n of which) {
+  const spec = { ...LEVELS[n - 1], ...set };
+  let best = null, found = null, count = 0;
+  for (let seed = 1; seed <= upto; seed++) {
+    const s = { ...spec, seed };
+    let m;
+    try { m = measure(s, 300, true); } catch { continue; }
+    const miss = misses(s, m);
+    if (!miss.length) {
+      count++;
+      if (list) { console.log(`level ${n} seed ${seed}: needs ${m.needs} reader ${pct(m.reader)} helped ${pct(m.helped)} random ${pct(m.random)} things ${m.things}`); continue; }
+      found = { seed, m };
+      break;
+    }
+    const d = distance(s, m);
+    if (!best || d < best.d) best = { seed, m, d, miss };
+  }
+  if (list) { console.log(`level ${n}: ${count} seeds pass`); continue; }
+  if (!found) {
+    console.log(`level ${n} ${spec.name}: no seed up to ${upto} passes; nearest ${best?.seed}: ${best?.miss.join('; ')}`);
+    continue;
+  }
+  const { seed, m } = found;
+  console.log(`level ${n} ${spec.name}: seed ${seed} needs ${m.needs} reader ${pct(m.reader)} helped ${pct(m.helped)} random ${pct(m.random)} things ${m.things}`);
+  if (write && !Object.keys(set).length) {
+    // The level's line ends with "seed: N }"; the n-th such line in the file is level n.
+    const text = readFileSync(FILE, 'utf8');
+    let k = 0;
+    const out = text.replace(/seed: \d+ }/g, m0 => (++k === n ? `seed: ${seed} }` : m0));
+    writeFileSync(FILE, out);
+    LEVELS[n - 1].seed = seed;
+  }
+}

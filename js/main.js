@@ -1,0 +1,541 @@
+// The game on the page: the shelf, the room, the basket and the helpers, the cards for a win and
+// for running out of room, the page of all rooms, and what the browser keeps. Every rule comes from
+// js/logic.js; this file only shows it and passes taps on.
+import { LEVELS } from './levels.js';
+import { deal, Game, levelPrint, canPick, stuck, won, upNext, total, freeThings, fits, free } from './logic.js';
+import { KINDS } from './models.js';
+import { Fx } from './fx.js';
+import { Sound, Buzz } from './audio.js';
+
+const KEY = 'cubby-crew.';
+const FLY = 0.42;          // seconds a thing's picture takes to reach its cubby or the basket
+const LEAVE = 320;         // ms a full cubby takes to be carried off
+const LESSON_MS = 2600;    // how long a lesson line stays
+
+// What the browser keeps, with a copy in memory so a visit with storage blocked still plays.
+const memory = {};
+const store = {
+  get(k) { try { const v = localStorage.getItem(KEY + k); if (v !== null) return JSON.parse(v); } catch { /* blocked or broken */ } return memory[k] ?? null; },
+  set(k, v) { memory[k] = v; try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch { /* full or blocked: memory keeps it */ } },
+  del(k) { delete memory[k]; try { localStorage.removeItem(KEY + k); } catch { /* blocked */ } },
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
+const STAR = '<svg class="st" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.8 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg>';
+const BUILD = document.querySelector('meta[name="build"]')?.content || 'dev';
+
+const sound = new Sound();
+const buzz = new Buzz($('buzz')?.parentElement);
+const fx = new Fx($('fx'));
+let stage = null;            // the 3D room, once three.js has arrived (js/render.js)
+const pics = {};             // kind -> picture (data URL), drawn by the stage
+const imgs = {};             // kind -> Image, for the flying pictures
+
+let progress = sane(store.get('progress'));
+let n = 1, spec = null, level = null, game = null, print = '';
+let mode = 'play';           // 'play', 'won' or 'stuck'
+let tongsOn = false;
+let redrawAt = 0, redrawTimer = 0;
+let taught = store.get('taught') || {};
+
+function sane(p) {
+  const ok = a => Array.isArray(a) ? a.filter(x => Number.isInteger(x) && x >= 1 && x <= LEVELS.length) : [];
+  return { cleared: ok(p?.cleared), clean: ok(p?.clean) };
+}
+const clamp = v => Math.min(LEVELS.length, Math.max(1, Math.round(Number(v) || 1)));
+// A room is open when it is the first, when the one before it is tidy, or when it was played before.
+const isOpen = k => k === 1 || progress.cleared.includes(k - 1) || progress.cleared.includes(k) || k <= (store.get('reached') || 1);
+
+// ---- a level ---------------------------------------------------------------------------------
+
+function startLevel(num, { fresh = false } = {}) {
+  n = clamp(num);
+  spec = LEVELS[n - 1];
+  level = deal(spec);
+  print = levelPrint(level);
+  let note = '';
+  const saved = fresh ? null : store.get(`game.${n}`);
+  game = saved ? Game.restore(level, saved, print) : null;
+  if (saved && !game) { note = 'Room changed. Started again.'; store.del(`game.${n}`); }
+  if (game && won(game.st)) game = null;
+  game ||= new Game(level);
+  store.set('at', n);
+  store.set('reached', Math.max(n, store.get('reached') || 1));
+  mode = 'play';
+  tongsOn = false;
+  document.body.classList.remove('tongs-on');
+  closeCard();
+  if (stage) { stage.setLevel(level, spec, game.st); paint(); }
+  drawAll(true);
+  if (note) say(note, LESSON_MS);
+  else teachStart();
+  if (stuck(game.st)) setTimeout(showStuck, 300);
+}
+
+function save() {
+  if (mode === 'won') return;
+  store.set(`game.${n}`, game.save(print));
+}
+
+// ---- drawing the page ------------------------------------------------------------------------
+
+function drawAll(instant = false) {
+  clearTimeout(redrawTimer);
+  redrawAt = 0;
+  drawTop();
+  drawShelf(instant);
+  drawBasket();
+  drawTools();
+}
+
+// Redraw when the pictures in flight have landed (the latest wins).
+function redrawSoon(ms) {
+  const at = performance.now() + ms;
+  if (at <= redrawAt) return;
+  redrawAt = at;
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(() => drawAll(), ms);
+}
+
+function drawTop() {
+  const st = game.st;
+  $('level-name').textContent = `Level ${n}`;
+  $('level-sub').textContent = `${spec.name} · ${st.tidy} / ${total(st)}`;
+  $('progress').style.width = `${(100 * st.tidy) / total(st)}%`;
+  $('again').setAttribute('aria-label', `Level ${n}, ${spec.name}, ${st.tidy} of ${total(st)} tidied. Start this room again`);
+}
+
+function picture(kind, cls = '') {
+  return pics[kind] ? `<img class="${cls}" src="${pics[kind]}" alt="">` : `<img class="${cls}" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==">`;
+}
+
+function drawShelf(instant) {
+  const st = game.st, shelf = $('shelf');
+  const old = [...shelf.querySelectorAll('.crate:not(.next)')];
+  const frag = [];
+  st.spots.forEach((c, s) => {
+    const prev = old[s];
+    const q = c ? c.q : -1;
+    let e = prev && Number(prev.dataset.q) === q ? prev : null;
+    if (!e) {
+      e = el('div', 'crate' + (instant ? '' : ' enter'));
+      e.dataset.q = q;
+    }
+    e.classList.remove('leave');
+    if (!c) {
+      e.className = 'crate empty';
+      e.innerHTML = '';
+      e.setAttribute('aria-label', 'Empty: no more cubbies');
+    } else {
+      const { kind, size } = level.queue[c.q];
+      e.style.background = KINDS[kind].crate;
+      e.dataset.kind = kind;
+      e.innerHTML = `<span class="label">${KINDS[kind].name}</span>${picture(kind)}<span class="dots">${Array.from({ length: size }, (_, k) => `<i class="${k < c.n ? 'on' : ''}"></i>`).join('')}</span><span class="n">${c.n}/${size}</span>`;
+      e.setAttribute('aria-label', `${KINDS[kind].name} cubby, ${c.n} of ${size}`);
+    }
+    e.dataset.spot = s;
+    frag.push(e);
+  });
+  const nx = upNext(st);
+  const next = el('div', 'crate next');
+  if (nx) {
+    next.style.background = KINDS[nx.kind].crate;
+    next.innerHTML = `<span class="label">Next</span>${picture(nx.kind)}<span class="n">${KINDS[nx.kind].name}</span>`;
+    next.setAttribute('aria-label', `Next cubby: ${KINDS[nx.kind].name}`);
+  } else {
+    next.classList.add('empty');
+    next.innerHTML = '<span class="label">Next</span><span class="n">none</span>';
+    next.setAttribute('aria-label', 'No more cubbies in line');
+  }
+  shelf.replaceChildren(...frag, next);
+}
+
+function drawBasket() {
+  const st = game.st, b = $('basket');
+  const slots = [];
+  for (let i = 0; i < st.slots; i++) {
+    const id = st.basket[i];
+    const s = el('div', 'slot' + (i >= level.basket ? ' extra' : ''));
+    s.dataset.i = i;
+    if (id !== undefined) { s.innerHTML = picture(level.things[id].kind); s.setAttribute('aria-label', KINDS[level.things[id].kind].name.replace(/s$/, '')); }
+    slots.push(s);
+  }
+  b.replaceChildren(...slots);
+  b.classList.toggle('full', st.basket.length >= st.slots && mode === 'stuck');
+  b.setAttribute('aria-label', `Basket, ${st.basket.length} of ${st.slots}`);
+  const w = Math.min(46, Math.floor((Math.min(window.innerWidth, 520) - 20 - 14 - (st.slots - 1) * 5) / st.slots));
+  document.documentElement.style.setProperty('--slot', `${Math.max(36, w)}px`);
+}
+
+function drawTools() {
+  const st = game.st, playing = mode !== 'won';
+  const set = (name, left, can) => {
+    $(`${name}-n`).textContent = left;
+    $(name).disabled = !(playing && can && left > 0);
+  };
+  set('lamp', game.left('lamp'), !won(st));
+  set('undo', game.left('undo'), game.moves.length > 0);
+  set('tongs', game.left('tongs'), !won(st));
+  set('slot', game.left('slot'), !won(st));
+  $('tongs').setAttribute('aria-pressed', String(tongsOn));
+}
+
+// ---- lessons ---------------------------------------------------------------------------------
+
+let sayTimer = 0;
+function say(text, ms = 0, warn = false) {
+  const c = $('coach');
+  clearTimeout(sayTimer);
+  if (!text) { c.hidden = true; return; }
+  c.textContent = text;
+  c.classList.toggle('warn', warn);
+  c.hidden = false;
+  if (ms) sayTimer = setTimeout(() => { c.hidden = true; teachStart(); }, ms);
+}
+function learnt(k) { taught[k] = 1; store.set('taught', taught); }
+
+// The standing line for the board as it is, when nothing more pressing is said.
+function teachStart() {
+  if (mode !== 'play') return say('');
+  const st = game.st;
+  if (tongsOn) return say('Tongs: tap any thing, even one under others.');
+  if (n === 1 && st.picks === 0) return say('Tap a thing on top of a pile. It hops into its cubby.');
+  if (st.basket.length >= st.slots - 1 && st.basket.length > 0 && game.left('lamp') > 0 && !taught.lamp) return say('Basket nearly full. The lamp shows a safe pick.', 0, true);
+  say('');
+}
+
+// ---- playing ---------------------------------------------------------------------------------
+
+function crateRect(spot) {
+  const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
+  const img = c?.querySelector('img') || c;
+  const r = img ? img.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+function slotRect(i) {
+  const s = $('basket').querySelectorAll('.slot')[i];
+  const r = s ? s.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+function tap(x, y) {
+  if (mode !== 'play' || !stage) return;
+  sound.unlock();
+  const id = stage.thingAt(x, y, tongsOn);
+  if (id < 0) return;
+  const st = game.st;
+  const check = canPick(st, id, { tongs: tongsOn });
+  if (!check.ok) {
+    sound.nope();
+    stage.shake(id);
+    if (check.why === 'covered') say('Something rests on it. Take what is on top first.', 1800);
+    if (check.why === 'full') { say('Basket full. Pick something a cubby wants.', 2000, true); $('basket').classList.add('full'); setTimeout(() => $('basket').classList.remove('full'), 450); }
+    return;
+  }
+  const from = stage.screenOf(id);
+  const before = game.st;
+  const events = game.play({ id, tongs: tongsOn });
+  if (!events) return;
+  if (tongsOn) { tongsOn = false; document.body.classList.remove('tongs-on'); }
+  buzz.tick();
+  stage.sync(game.st);
+  show(events, before, from);
+  save();
+  drawTop();
+  drawTools();
+  after();
+}
+
+// Show what a pick did: the thing flies to its cubby or the basket; a full cubby is carried off and
+// the next slides in, and what waited for it flies over from the basket.
+function show(events, before, from) {
+  let t = FLY * 1000;
+  let basketIndex = before.basket.length;
+  for (const ev of events) {
+    if (ev.t === 'cubby') {
+      const kind = level.things[ev.id].kind, spot = ev.spot;
+      fx.fly(imgs[kind], from.x, from.y, () => crateRect(spot), {
+        onEnd: () => { sound.tone(660 + 40 * Math.random(), 0.08, { type: 'triangle', vol: 0.14, slide: 1.4 }); const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot]; c?.classList.remove('bump'); void c?.offsetWidth; c?.classList.add('bump'); },
+      });
+      fx.ring(from.x, from.y, '#ffffff', 6, 26, 0.3, 3);
+      redrawSoon(t);
+    } else if (ev.t === 'basket') {
+      const kind = level.things[ev.id].kind, i = basketIndex++;
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(i), { onEnd: () => sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }) });
+      fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
+      redrawSoon(t);
+    } else if (ev.t === 'filled') {
+      const spot = ev.spot;
+      setTimeout(() => {
+        const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
+        if (c) { c.innerHTML = c.innerHTML.replace(/>\d+\/\d+</, '>Full<'); c.classList.add('leave'); }
+        sound.done();
+        const p = crateRect(spot);
+        fx.poof(p.x, p.y, '#36c46f');
+      }, t);
+      t += LEAVE;
+      redrawSoon(t);
+    } else if (ev.t === 'pulled') {
+      const kind = level.things[ev.id].kind, spot = ev.spot;
+      const k = before.basket.indexOf(ev.id);
+      setTimeout(() => {
+        const p = slotRect(k);
+        const s = $('basket').querySelectorAll('.slot')[k];
+        if (s) s.innerHTML = '';
+        fx.fly(imgs[kind], p.x, p.y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() });
+      }, t + 30);
+      redrawSoon(t + 30 + 380);
+    }
+  }
+}
+
+function after() {
+  const st = game.st;
+  if (won(st)) return setTimeout(win, FLY * 1000 + 250);
+  if (stuck(st)) return setTimeout(() => { if (stuck(game.st) && mode === 'play') showStuck(); }, FLY * 1000 + 200);
+  if (st.basket.length > 0 && !taught.basket) { learnt('basket'); return say('No open cubby wants it yet, so it waits in the basket.', LESSON_MS); }
+  teachStart();
+}
+
+function win() {
+  if (mode === 'won' || !won(game.st)) return;
+  mode = 'won';
+  const clean = game.clean;
+  if (!progress.cleared.includes(n)) progress.cleared.push(n);
+  if (clean && !progress.clean.includes(n)) progress.clean.push(n);
+  store.set('progress', progress);
+  store.del(`game.${n}`);
+  store.set('reached', Math.max(n + 1, store.get('reached') || 1));
+  fx.party();
+  sound.win();
+  say('');
+  drawTools();
+  const last = n === LEVELS.length;
+  const all = progress.cleared.length === LEVELS.length;
+  card(last && all ? 'Every room is tidy!' : 'Room tidy!',
+    `${spec.name}, all ${total(game.st)} things put away.` + (clean ? ' No helpers used.' : ''),
+    [
+      ...(last ? [] : [{ text: 'Next room', go: true, run: () => startLevel(n + 1) }]),
+      { text: 'All rooms', run: openRooms, go: last },
+    ], clean ? `<div class="stars" role="img" aria-label="A star: tidied with no helpers">${STAR}</div>` : '');
+}
+
+function showStuck() {
+  if (mode !== 'play' || !stuck(game.st)) return;
+  mode = 'stuck';
+  sound.jam();
+  drawBasket();
+  drawTools();
+  say('');
+  const st = game.st;
+  const opts = [];
+  if (game.canUndo()) opts.push({ text: `Undo (${game.left('undo')})`, run: () => { closeCard(); mode = 'play'; undo(); } });
+  if (game.left('slot') > 0) opts.push({ text: '+1 slot', run: () => { closeCard(); mode = 'play'; widenBasket(); } });
+  const grab = level.things.some(t => st.where[t.id] === 0 && !free(st, t.id) && fits(st, t.id));
+  if (game.left('tongs') > 0 && grab) opts.push({ text: 'Tongs', run: () => { closeCard(); mode = 'play'; setTongs(true); } });
+  opts.push({ text: 'Try again', go: true, run: () => restart() });
+  card('Basket full', 'Nothing on top fits a cubby.', opts);
+}
+
+function card(title, text, opts, extra = '') {
+  $('card-title').textContent = title;
+  $('card-text').textContent = text;
+  const box = $('card-opts');
+  box.replaceChildren(...opts.map(o => {
+    const b = el('button', 'opt' + (o.go ? ' go' : ''));
+    b.textContent = o.text;
+    b.addEventListener('click', () => { sound.unlock(); o.run(); });
+    return b;
+  }));
+  const old = $('card').querySelector('.stars');
+  old?.remove();
+  if (extra) $('card-title').insertAdjacentHTML('afterend', extra);
+  $('card-veil').hidden = false;
+  box.querySelector('.go')?.focus({ preventScroll: true });
+}
+function closeCard() { $('card-veil').hidden = true; }
+
+function restart() {
+  store.del(`game.${n}`);
+  startLevel(n, { fresh: true });
+}
+
+// ---- helpers ---------------------------------------------------------------------------------
+
+function undo() {
+  if (mode === 'won' || !game.canUndo()) return;
+  game.undo();
+  sound.undo();
+  if (mode === 'stuck') { closeCard(); mode = 'play'; }
+  stage?.sync(game.st, false);
+  drawAll(true);
+  save();
+  teachStart();
+}
+
+function widenBasket() {
+  if (mode === 'won' || game.left('slot') <= 0) return;
+  game.play({ slot: true });
+  sound.reveal();
+  if (mode === 'stuck') { closeCard(); mode = 'play'; }
+  drawAll(true);
+  save();
+  if (stuck(game.st)) showStuck(); else teachStart();
+}
+
+function setTongs(on) {
+  if (on && game.left('tongs') <= 0) return;
+  tongsOn = on;
+  document.body.classList.toggle('tongs-on', on);
+  drawTools();
+  teachStart();
+}
+
+function lamp() {
+  if (mode !== 'play' || game.left('lamp') <= 0) return;
+  const h = game.useLamp();
+  if (!h) { sound.nope(); return say('Nothing to light here.', 1500); }
+  learnt('lamp');
+  sound.reveal();
+  save();
+  drawTools();
+  if (h.slot) { $('slot').classList.add('lit'); setTimeout(() => $('slot').classList.remove('lit'), 3000); return say('The lamp says: take one more basket slot (+1).', LESSON_MS); }
+  stage?.glow(h.id, 4);
+  // Rings over it too, so it shows however small it is or wherever it hides.
+  for (let k = 0; k < 6; k++) setTimeout(() => { if (stage && game.st.where[h.id] === 0) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
+  if (h.tongs) { $('tongs').classList.add('lit'); setTimeout(() => $('tongs').classList.remove('lit'), 3000); return say('The lamp says: use the tongs on the glowing thing.', LESSON_MS); }
+  say(h.sure ? 'The lamp lights a safe pick.' : 'The lamp lights one that fits a cubby.', 2200);
+}
+
+// ---- all rooms -------------------------------------------------------------------------------
+
+function openRooms() {
+  closeCard();
+  const grid = $('rooms-grid');
+  grid.replaceChildren(...LEVELS.map((L, i) => {
+    const k = i + 1;
+    const li = el('li');
+    const b = el('button');
+    const done = progress.cleared.includes(k), star = progress.clean.includes(k), open = isOpen(k);
+    b.className = (k === n ? 'now ' : '') + (done ? 'done' : '');
+    b.disabled = !open;
+    const kinds = L.kinds.slice(0, 3).map(kind => (pics[kind] ? `<img src="${pics[kind]}" alt="">` : '')).join('');
+    b.innerHTML = `<span class="num">${k}</span><span class="pics">${kinds}</span><span class="nm">${L.name}</span><span class="mark">${done ? 'Tidy' : open ? '' : 'Locked'}${star ? ` <span class="star">${STAR}</span>` : ''}</span>`;
+    b.setAttribute('aria-label', `Level ${k}, ${L.name}${done ? ', tidy' : ''}${star ? ', with a star' : ''}${open ? '' : ', locked'}`);
+    b.addEventListener('click', () => { $('rooms-page').hidden = true; startLevel(k); });
+    li.append(b);
+    return li;
+  }));
+  $('rooms-sub').textContent = `${progress.cleared.length} of ${LEVELS.length} tidy · ${progress.clean.length} ${progress.clean.length === 1 ? 'star' : 'stars'}`;
+  $('build').textContent = BUILD === 'dev' ? '' : `Build ${BUILD}.`;
+  $('rooms-page').hidden = false;
+  $('rooms-close').focus({ preventScroll: true });
+}
+
+// ---- input -----------------------------------------------------------------------------------
+
+function wire() {
+  const canvas = $('room');
+  let down = null;
+  canvas.addEventListener('pointerdown', e => {
+    sound.unlock();
+    down = { x: e.clientX, y: e.clientY, lastX: e.clientX, moved: false, id: e.pointerId };
+    canvas.setPointerCapture?.(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!down || e.pointerId !== down.id) return;
+    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down.moved = true;
+    if (down.moved && stage) { stage.turn(-(e.clientX - down.lastX) * 0.012); }
+    down.lastX = e.clientX;
+  });
+  const up = e => {
+    if (!down || e.pointerId !== down.id) return;
+    const d = down; down = null;
+    if (e.type === 'pointerup' && !d.moved) tap(e.clientX, e.clientY);
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+
+  $('lamp').addEventListener('click', () => { sound.unlock(); lamp(); });
+  $('undo').addEventListener('click', () => { sound.unlock(); undo(); });
+  $('tongs').addEventListener('click', () => { sound.unlock(); setTongs(!tongsOn); });
+  $('slot').addEventListener('click', () => { sound.unlock(); widenBasket(); });
+  $('again').addEventListener('click', () => { sound.unlock(); if (game.moves.length || game.undos || game.lamps) restart(); });
+  $('rooms').addEventListener('click', () => { sound.unlock(); openRooms(); });
+  $('rooms-close').addEventListener('click', () => { $('rooms-page').hidden = true; });
+  const snd = $('sound');
+  const setSound = on => { sound.on = on; buzz.on = on; snd.setAttribute('aria-pressed', String(on)); store.set('sound', on); };
+  setSound(store.get('sound') !== false);
+  snd.addEventListener('click', () => { sound.unlock(); setSound(!sound.on); });
+  window.addEventListener('resize', () => { fx.resize(); stage?.resize(); drawBasket(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (!$('rooms-page').hidden) $('rooms-page').hidden = true; else if (tongsOn) setTongs(false); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); undo(); }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); else checkForUpdate(); });
+  window.addEventListener('pagehide', save);
+}
+
+// A new version loads only between rooms (nothing picked yet, or the room just won), so a room in
+// play is never cut short.
+async function checkForUpdate() {
+  if (BUILD === 'dev') return;
+  try {
+    const r = await fetch(`./?v=${Date.now()}`, { cache: 'no-store' });
+    const m = (await r.text()).match(/<meta name="build" content="([^"]+)">/);
+    if (m && m[1] !== BUILD && m[1] !== 'dev' && (mode === 'won' || game.moves.length === 0)) location.reload();
+  } catch { /* offline: try again next time */ }
+}
+
+// ---- the 3D room, once three.js arrives ------------------------------------------------------
+
+// Pictures of every kind, drawn once when the 3D room arrives (the shelf, basket, flying things and
+// the room list all use them).
+function paint() {
+  const want = Object.keys(KINDS).filter(k => !pics[k]);
+  if (!want.length || !stage) return;
+  Object.assign(pics, stage.pictures(want));
+  for (const k of want) { const im = new Image(); im.src = pics[k]; imgs[k] = im; }
+  drawShelf(true);
+  drawBasket();
+}
+
+async function loadStage() {
+  try {
+    const { Stage } = await import('./render.js');
+    stage = new Stage($('room'));
+    stage.setLevel(level, spec, game.st);
+    paint();
+    let last = performance.now();
+    const frame = now => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      stage.render(dt);
+      fx.update(dt);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  } catch (err) {
+    say('This browser cannot draw the room in 3D.', 0, true);
+    console.error(err);
+  }
+}
+
+// ---- start -----------------------------------------------------------------------------------
+
+wire();
+const asked = new URLSearchParams(location.search).get('level');
+if (asked !== null) {
+  const k = clamp(asked);
+  store.set('reached', Math.max(k, store.get('reached') || 1));
+  history.replaceState(null, '', location.pathname);
+  startLevel(k);
+} else startLevel(store.get('at') || 1);
+loadStage();
+
+// For tests and the journeys: the game as it stands.
+window.cubby = {
+  get level() { return n; }, get game() { return game; }, get mode() { return mode; }, get stage() { return stage; },
+  start: startLevel, tap, openRooms, checkForUpdate, total: () => total(game.st), freeThings: () => freeThings(game.st),
+};

@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Draws the app icon from the game's own voxel models: open it from a local server, then save the
+     canvas (tools/make-icons in the README: a headless browser screenshots #icon at 512 px). -->
+<meta charset="utf-8">
+<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<canvas id="icon" width="512" height="512"></canvas>
+<canvas id="gl" width="8" height="8" style="display:none"></canvas>
+<script type="module">
+import { Stage } from '../js/render.js';
+const stage = new Stage(document.getElementById('gl'));
+const pics = stage.pictures(['duck', 'book', 'ball'], 512);
+const g = document.getElementById('icon').getContext('2d');
+const sky = g.createLinearGradient(0, 0, 0, 512);
+sky.addColorStop(0, '#a9d6ff'); sky.addColorStop(0.55, '#cfe6ff'); sky.addColorStop(1, '#ffdcef');
+g.fillStyle = sky; g.fillRect(0, 0, 512, 512);
+// the cubby: a soft yellow crate with a darker lip
+const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+g.fillStyle = 'rgba(31,37,71,0.16)'; rr(70, 250, 372, 210, 48); g.fill();
+g.fillStyle = '#ffe48a'; rr(70, 236, 372, 210, 48); g.fill();
+g.fillStyle = 'rgba(0,0,0,0.08)'; rr(70, 400, 372, 46, 30); g.fill();
+const draw = (src, x, y, s) => new Promise(res => { const im = new Image(); im.onload = () => { g.drawImage(im, x, y, s, s); res(); }; im.src = src; });
+await draw(pics.book, 78, 214, 180);
+await draw(pics.ball, 262, 214, 170);
+await draw(pics.duck, 140, 56, 236);
+document.title = 'ready';
+</script>
