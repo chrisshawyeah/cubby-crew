@@ -12,7 +12,7 @@ export const COLORS = {
   blue: '#3f7cff', purple: '#9a5cf5', pink: '#ff6fb3', white: '#f7f2e8', brown: '#a2683f',
   charcoal: '#3a3e4b', cream: '#ffd7a3', grey: '#a7aec0', terracotta: '#e0714a', tan: '#c98a4b',
   lilac: '#c7a6ff', sky: '#9fd8ff', mint: '#8fe3b0', honey: '#e8a948', choc: '#7a4a2e', leaf: '#2fa05a',
-  navy: '#2d3f8f', rose: '#ffb3c7', black: '#2a2a33',
+  navy: '#2d3f8f', rose: '#ffb3c7', black: '#2a2a33', teddy: '#c98f5c',
 };
 
 // v(list, x0, x1, y0, y1, z0, z1, colour): fill a box of voxels (both ends included).
@@ -45,8 +45,8 @@ export const KINDS = {
     box(o, 1, 2, 4, 4, 1, 2, s); box(o, 1, 2, 2, 2, 1, 2, s); box(o, 4, 4, 0, 1, 1, 2, s);
     return tidy(o);
   } },
-  teddy: { main: 'brown', name: 'Teddies', crate: '#f2c99a', make(look) {
-    const [c, m] = pickLook(look, [['brown', 'cream'], ['honey', 'cream'], ['grey', 'white']]);
+  teddy: { main: 'teddy', name: 'Teddies', crate: '#f2c99a', make(look) {
+    const [c, m] = pickLook(look, [['teddy', 'cream'], ['honey', 'cream'], ['grey', 'white']]);
     const o = [];
     box(o, 1, 3, 0, 2, 1, 3, c); box(o, 0, 0, 0, 0, 2, 3, c); box(o, 4, 4, 0, 0, 2, 3, c);
     box(o, 1, 3, 3, 5, 1, 3, c); box(o, 1, 1, 6, 6, 2, 2, c); box(o, 3, 3, 6, 6, 2, 2, c);
