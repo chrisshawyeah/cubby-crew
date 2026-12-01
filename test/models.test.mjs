@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVELS } from '../js/levels.js';
 import { KINDS, ROOMS, furniture, thingVoxels } from '../js/models.js';
+import { Fx } from '../js/fx.js';
 
 // Two cubes at one place draw over each other in two colours, so each place holds one cube.
 const doubled = vox => {
@@ -44,5 +45,44 @@ test('every piece of furniture has one cube to a place and stands in the cells i
       const cell = `${kx + Math.floor(x / 6)},${kz + Math.floor(z / 6)}`;
       assert.ok(kept.has(cell), `${spec.name}: ${room.furniture} has a cube in cell ${cell}`);
     }
+  }
+});
+
+// The flat layer the models' pictures fly on (js/fx.js), on a canvas that only notes what is drawn.
+function layer() {
+  const drawn = [];
+  const g = new Proxy({ globalAlpha: 1, drawImage() { drawn.push(this.globalAlpha); } }, { get: (o, k) => k in o ? o[k] : () => {} });
+  globalThis.window = { devicePixelRatio: 1, innerWidth: 390, innerHeight: 844 };
+  return { fx: new Fx({ getContext: () => g }), drawn };
+}
+const picture = { complete: true, naturalWidth: 96 };
+
+// Every pick starts a flight and a ring together, and the ring fades out sooner than the flight ends.
+test('a flying picture is drawn at full strength while a ring fades beside it', () => {
+  try {
+    const { fx, drawn } = layer();
+    fx.fly(picture, 10, 10, () => ({ x: 200, y: 600 }));
+    fx.ring(10, 10, '#ffffff', 6, 26, 0.3, 3);
+    for (let k = 0; k < 4; k++) fx.update(0.07);
+    assert.deepEqual(drawn, [1, 1, 1, 1]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test('when the board jumps, the flights and rings go at once and no flight lands', () => {
+  try {
+    const { fx, drawn } = layer();
+    let landed = 0;
+    fx.fly(picture, 10, 10, () => ({ x: 200, y: 600 }), { onEnd: () => landed++ });
+    fx.ring(10, 10, '#ffffff', 6, 26, 0.3, 3);
+    fx.update(0.1);
+    fx.cancel();
+    assert.equal(fx.busy, false);
+    fx.update(1);
+    assert.equal(landed, 0);
+    assert.equal(drawn.length, 1);
+  } finally {
+    delete globalThis.window;
   }
 });

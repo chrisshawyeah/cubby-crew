@@ -374,7 +374,12 @@ export function needs(level, limit = 200000) {
 // The lamp: a pick that still wins from here with the helpers left, or, when the planner finds none
 // within its budget, a free thing that fits, or else one whose cubby is next in line.
 export function hint(st, limit = 30000) {
-  const r = solve(st, { tongs: helpersLeft(st, 'tongs'), slot: helpersLeft(st, 'slot'), limit });
+  // A win with no helper is looked for first. Searched with every helper at once, the planner tries
+  // the helpers inside the first pick before it tries the next pick, so it could light a pick that
+  // leaves only a line spending a helper while another pick still tidies the room without one.
+  const tongs = helpersLeft(st, 'tongs'), slot = helpersLeft(st, 'slot');
+  let r = solve(st, { limit });
+  if (!r.win && tongs + slot > 0) r = solve(st, { tongs, slot, limit });
   if (r.win && r.line.length) return { ...r.line[0], sure: true };
   // A search that ran to the end without a win proves the room lost from here: no pick to light.
   if (!r.gaveUp) return null;

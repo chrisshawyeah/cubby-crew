@@ -95,7 +95,8 @@ body.tongs-on #room { cursor: crosshair; }
   width: var(--slot); height: var(--slot); flex: 0 1 var(--slot); border-radius: 12px; background: rgba(255, 255, 255, 0.78);
   display: grid; place-items: center; position: relative;
 }
-.slot img { width: 40px; height: 40px; }
+/* No bigger than its slot, which narrows to 36px for a 7-slot basket on a small phone. */
+.slot img { width: min(40px, calc(var(--slot) - 2px)); height: min(40px, calc(var(--slot) - 2px)); }
 .slot.extra { background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 0 2px #36c46f inset; }
 .basket.full .slot { background: #ffe1e1; }
 .basket.full { animation: wobble 0.4s; }
@@ -136,7 +137,8 @@ body.tongs-on #room { cursor: crosshair; }
 
 /* ---- all rooms ---- */
 .rooms-page { place-items: stretch; padding: 0; background: linear-gradient(180deg, #a9d6ff 0%, #cfe6ff 38%, #ffdcef 78%, #ffe8cf 100%); }
-.page { max-width: 520px; width: 100%; margin: 0 auto; height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top) + 10px) 12px 20px; }
+/* The end of the list clears the home indicator, as #app does. */
+.page { max-width: 520px; width: 100%; margin: 0 auto; height: 100dvh; overflow-y: auto; padding: calc(env(safe-area-inset-top) + 10px) 12px calc(env(safe-area-inset-bottom) + 20px); }
 .page-top { position: relative; text-align: center; padding: 6px 54px 4px; }
 .page-top h2 { margin: 0; font-size: 26px; font-weight: 900; }
 .page-top p { margin: 0; font-weight: 800; color: var(--ink-soft); }

@@ -43,6 +43,14 @@ export class Fx {
     this.rings[this.rings.length - 1].dots = 7;
   }
 
+  // The board jumped (an undo, a restart, another room): the pictures still flying and the rings
+  // still fading belong to the board that was, so they go at once, and no flight's onEnd runs, since
+  // it would act on that board. Confetti belongs to no board and keeps falling.
+  cancel() {
+    this.flies = [];
+    this.rings = [];
+  }
+
   get busy() { return this.flies.length > 0 || this.confetti.length > 0 || this.rings.length > 0; }
 
   party() {
@@ -86,6 +94,8 @@ export class Fx {
         }
       }
     }
+    // The rings leave their fade behind; the pictures fly at full strength.
+    g.globalAlpha = 1;
     for (let k = this.flies.length - 1; k >= 0; k--) {
       const f = this.flies[k];
       f.t += dt;

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
   deal, start, pick, widen, canPick, free, freeThings, fits, stuck, won, solve, needs, hint, Game, levelPrint, RULES, overlaps, upNext,
 } from '../js/logic.js';
@@ -204,6 +206,29 @@ test('the helped test player spends a lamp only when it lights something, as the
     [{ kind: 'apple', size: 1 }, { kind: 'book', size: 1 }, { kind: 'ball', size: 1 }],
   );
   assert.deepEqual(play(L, 'reader', 1, true), { win: false, helpers: 0 });
+});
+
+test('the helped test player counts the tongs a lamp lights as a helper of its own', () => {
+  // The tongs-first room above: the one-slot basket is always at its last slot, so each of the three
+  // lamps is lit, and the first lights the tongs on the covered ball. Three lamps and the tongs: four.
+  const L = make(
+    [{ kind: 'book', x: 0, z: 0 }, { kind: 'plant', x: 0, z: 2 }, { kind: 'ball', x: 1, z: 1 }, { kind: 'ball', x: 2, z: 1 }],
+    [{ kind: 'book', size: 1 }, { kind: 'plant', size: 1 }, { kind: 'ball', size: 2 }],
+    { helpers: { tongs: 1 } },
+  );
+  assert.deepEqual(hint(start(L)), { id: 2, tongs: true, sure: true });
+  assert.deepEqual(play(L, 'reader', 1, true), { win: true, helpers: 4 });
+});
+
+test('the seed picker turns down a level it does not have, and reads --upto N as a count, not a level', () => {
+  const run = (...a) => spawnSync(process.execPath, [fileURLToPath(new URL('../tools/pick-seeds.mjs', import.meta.url)), ...a], { encoding: 'utf8', timeout: 60000 });
+  const bad = run('99');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage:/);
+  const two = run('1', '--list', '--upto', '2');
+  assert.equal(two.status, 0);
+  assert.match(two.stdout, /^level 1: \d seeds pass$/m);
+  assert.doesNotMatch(two.stdout, /^level 2/m);
 });
 
 test('the planner finds the fewest helpers among every mix the level gives', () => {

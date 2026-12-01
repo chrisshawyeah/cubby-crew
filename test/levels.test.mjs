@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
 import { KINDS, ROOMS } from '../js/models.js';
-import { cellPixels, frame, reach, MIN_TAP } from '../js/view.js';
+import { cellPixels, reach, LIFT, MIN_TAP, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
 test('there are at least 10 levels, each with its room, its kinds and its helpers', () => {
@@ -36,21 +37,97 @@ test('within a level no two kinds share a main colour, so shape and colour both 
 // 2026): a phone of 390 by 844, a laptop of 1280 by 800 and a short laptop of 1280 by 600.
 const STAGES = { phone: [390, 515], laptop: [520, 471], 'short-laptop': [520, 309] };
 
-test('every room, framed for its tallest stack, shows that stack whole at each size verify checks', () => {
+// js/render.js imports three.js by its bare name, as the page's import map gives it; here that name
+// points at the vendored copy, so the room's own camera and taps can be checked without a browser.
+register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
+const THREE = await import('three');
+const { Stage } = await import('../js/render.js');
+
+// A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing
+// and cubes; only the WebGL drawing is left out (Node has none), and nothing here needs it.
+function room(spec, [w, h]) {
+  const s = Object.create(Stage.prototype);
+  Object.assign(s, {
+    canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: w, height: h }) }, w, h,
+    camera: new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 50), raycaster: new THREE.Raycaster(),
+    world: new THREE.Group(), cubeGeo: new THREE.BoxGeometry(1, 1, 1), mat: new THREE.MeshBasicMaterial(),
+    shadow: new THREE.Mesh(), yaw: Math.PI / 4, glowId: -1, glowUntil: 0, shakes: new Map(), time: 0,
+  });
+  const L = deal(spec);
+  s.setLevel(L, spec, start(L));
+  return s;
+}
+
+// Each cube's top corners are projected through the stage's real camera at every turn, so a wrong
+// reach(), a stack resting at the wrong height or a framing that ignores the stack all fail here.
+test('every room shows its tallest stack whole, at every turn, at each size verify checks', () => {
+  const v = new THREE.Vector3();
   for (const spec of LEVELS) {
-    const top = reach(deal(spec));
-    for (const [id, [w, h]] of Object.entries(STAGES)) {
-      const { halfH } = frame(w, h, spec.grid, top);
-      assert.ok(halfH > top, `${spec.name} on the ${id}: the top cube at ${top.toFixed(2)}, the view's top at ${halfH.toFixed(2)}`);
+    for (const [id, size] of Object.entries(STAGES)) {
+      const s = room(spec, size);
+      for (let k = 0; k < 24; k++) {
+        s.turn(Math.PI / 12);
+        let most = -Infinity;
+        for (const t of s.level.things) for (const [x, y, z] of s.runs[t.id].vox) for (const dx of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) {
+          v.set(s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + 1) * V, s.cellZ(t) + (z + dz) * V).project(s.camera);
+          most = Math.max(most, v.y);
+        }
+        // The view's top edge is at 1.
+        assert.ok(most <= 1, `${spec.name} on the ${id}, turn ${k}: the top cube at ${most.toFixed(3)}, past the view's top`);
+      }
     }
   }
 });
 
-test('on the phone every floor cell is at least 44 pixels across', () => {
-  const [w, h] = STAGES.phone;
+// 44 pixels is a fingertip, and the phone is the only size verify checks that is held in a hand (the
+// app and the web app keep to portrait). The two laptop sizes are played with a mouse, which needs
+// less: 24 pixels is the smallest target WCAG 2.2 allows (2.5.8), and their cells are 27 or more.
+const MIN_CLICK = 24;
+test('every floor cell is at least 44 pixels across on the phone (a finger), and 24 on the laptops (a mouse)', () => {
+  for (const [id, [w, h]] of Object.entries(STAGES)) {
+    const least = id === 'phone' ? MIN_TAP : MIN_CLICK;
+    for (const spec of LEVELS) {
+      const px = cellPixels(w, h, spec.grid, reach(deal(spec)));
+      assert.ok(px >= least, `${spec.name} on the ${id}: ${px.toFixed(1)} px`);
+    }
+  }
+});
+
+// A check run straight after the room turns (or is first built) reads the camera before the next
+// frame draws, so the camera's matrices must already hold the new turn.
+test('straight after the room is built or turned, the camera aims at the middle of the view', () => {
+  const s = room(LEVELS[0], STAGES.phone);
+  const v = new THREE.Vector3();
+  for (const dYaw of [0, 1.2, -2.5]) {
+    if (dYaw) s.turn(dYaw);
+    v.set(0, LIFT, 0).project(s.camera);
+    assert.ok(Math.hypot(v.x, v.y) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)})`);
+  }
+});
+
+// The lamp rings a thing at pointOf(), and the journeys click there. The thing itself must be in
+// front at that point (a plain tap takes a free thing there, the tongs a covered one) whenever the
+// top or a side of any of its cubes shows.
+test('the point found for a thing has it in front whenever a face of one of its cubes shows', () => {
+  const faces = [[0, 0.9, 0], [0.4, 0.5, 0], [-0.4, 0.5, 0], [0, 0.5, 0.4], [0, 0.5, -0.4]];
+  const [w, h] = STAGES.phone, v = new THREE.Vector3();
+  const front = (s, id, [x, y, z]) => {
+    v.set(x, y, z).project(s.camera);
+    return s.thingAt((v.x + 1) / 2 * w, (1 - v.y) / 2 * h, true) === id;
+  };
   for (const spec of LEVELS) {
-    const px = cellPixels(w, h, spec.grid, reach(deal(spec)));
-    assert.ok(px >= MIN_TAP, `${spec.name}: ${px.toFixed(1)} px`);
+    const s = room(spec, STAGES.phone);
+    // The four corner views, by quarter turns from the one each room starts at.
+    for (let k = 0; k < 4; k++) {
+      s.turn(Math.PI / 2);
+      for (const t of s.level.things) {
+        const p = s.pointOf(t.id);
+        if (s.thingAt(p.x, p.y, true) === t.id) continue;
+        const shows = s.runs[t.id].vox.some(([x, y, z]) => faces.some(([dx, dy, dz]) =>
+          front(s, t.id, [s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + dy) * V, s.cellZ(t) + (z + dz) * V])));
+        assert.ok(!shows, `${spec.name}, turn ${k}: the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows, but its point has another thing in front`);
+      }
+    }
   }
 });
 
