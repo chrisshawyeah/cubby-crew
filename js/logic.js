@@ -178,12 +178,9 @@ export function clone(st) {
 
 export const total = st => st.level.things.length;
 export const won = st => st.tidy === st.level.things.length;
-export const inRoom = (st, id) => st.where[id] === ROOM;
 // Free: in the room with nothing resting on it.
 export const free = (st, id) => st.where[id] === ROOM && st.level.over[id].every(j => st.where[j] !== ROOM);
 export const freeThings = st => st.level.things.filter(t => free(st, t.id)).map(t => t.id);
-export const kindOfSpot = (st, s) => (st.spots[s] ? st.level.queue[st.spots[s].q].kind : null);
-export const sizeOfSpot = (st, s) => (st.spots[s] ? st.level.queue[st.spots[s].q].size : 0);
 // The next cubby in line, shown faded beside the shelf (null when there is none).
 export const upNext = st => (st.next < st.level.queue.length ? st.level.queue[st.next] : null);
 
@@ -225,7 +222,8 @@ export function pick(st0, id, { tongs = false } = {}) {
   if (!canPick(st0, id, { tongs }).ok) return null;
   const st = clone(st0);
   const events = [];
-  if (tongs) st.used.tongs++;
+  // The tongs are spent only on a thing that something rests on: a free thing needs none.
+  if (tongs && !free(st0, id)) st.used.tongs++;
   st.picks++;
   const kind = st.level.things[id].kind;
   const s = spotFor(st, kind);
@@ -286,13 +284,11 @@ export const helpersLeft = (st, name) => st.level.helpers[name] - st.used[name];
 // Search for a winning line from this board, knowing everything (the whole line of cubbies too).
 // It may use up to `tongs` tongs and `slot` +1s more than the board has used. It tries every free
 // thing, those that fit an open cubby first, then the helpers, and remembers every board it has
-// seen. Two shortcuts, both safe:
-//   - free things of one kind with nothing left under them are all alike, so it tries one of them;
-//   - a free thing that fits goes in at once, without trying anything else, when its open cubbies
-//     have room for every thing of its kind still in the room: nothing competes for that room, it
-//     frees what is under it sooner, and a cubby that fills sooner only opens the next one sooner.
-// (Taking any thing that fits at once is not safe: it can take the last place in a cubby that a
-// thing covering something else needed, and send that one to the basket.)
+// seen. One shortcut, safe: free things of one kind with nothing left under them are all alike, so
+// it tries one of them. (Taking a thing that fits at once, without trying anything else, is not
+// safe: it can take the last place in a cubby that a thing covering something else needed, and
+// even with room for all of its kind, a cubby it fills sooner can open the next one left of another
+// cubby of that next kind, which then takes the things meant for the other.)
 // Returns { win, line: [{ id, tongs? } | { slot: true }], nodes, gaveUp }. gaveUp: it reached
 // `limit` boards first. A win it finds is always a real win; with gaveUp false, no win means none.
 export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
@@ -318,16 +314,6 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
     if (won(st)) return true;
     if (gaveUp) return false;
     const fr = freeThings(st);
-    // Safe at once: a fitting thing whose kind has room enough in the open cubbies for all of it.
-    for (const id of fr) {
-      if (!fits(st, id)) continue;
-      const kind = things[id].kind;
-      let room = 0;
-      for (const c of st.spots) if (c && st.level.queue[c.q].kind === kind) room += st.level.queue[c.q].size - c.n;
-      let left = 0;
-      for (const th of things) if (th.kind === kind && st.where[th.id] === ROOM) left++;
-      if (left <= room) return step(st, { id }, t, s);
-    }
     const k = key(st, t, s);
     if (seen.has(k)) return false;
     seen.add(k);
@@ -347,12 +333,13 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
     // Things that fit first, then those whose cubby opens soonest, then those that free the most.
     opts.sort((a, b) => (b.fit - a.fit) || a.at - b.at || b.frees - a.frees);
     for (const o of opts) if (step(st, { id: o.id }, t, s)) return true;
-    if (!full) return false;
-    // Stuck: only the helpers go on. +1 first, then tongs on a covered thing that fits.
-    if (s > 0 && step(st, { slot: true }, t, s - 1)) return true;
+    // Then the helpers. +1 only with the basket full: a wider basket changes nothing until then. The
+    // tongs on any covered thing they may take, full or not: taking one sooner can reach a cubby
+    // before a free thing fills it, or basket a thing that rests on several.
+    if (full && s > 0 && step(st, { slot: true }, t, s - 1)) return true;
     if (t > 0) {
       for (const th of things) {
-        if (st.where[th.id] !== ROOM || free(st, th.id) || !fits(st, th.id)) continue;
+        if (st.where[th.id] !== ROOM || free(st, th.id) || (full && !fits(st, th.id))) continue;
         if (step(st, { id: th.id, tongs: true }, t - 1, s)) return true;
       }
     }
@@ -371,10 +358,12 @@ function withTongs(st) { return { ...st, level: { ...st.level, helpers: { ...st.
 // it finds no win even with all the level gives. sure: every smaller number of helpers was searched
 // to the end with no win (false when a search gave up, so fewer might do).
 export function needs(level, limit = 200000) {
-  const tries = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1], [0, 2], [3, 0], [3, 1]];
+  // Every mix of helpers the level gives, the fewest first (at the same count, +1s before tongs).
+  const tries = [];
+  for (let t = 0; t <= level.helpers.tongs; t++) for (let s = 0; s <= level.helpers.slot; s++) tries.push([t, s]);
+  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
   let sure = true;
   for (const [t, s] of tries) {
-    if (t > level.helpers.tongs || s > level.helpers.slot) continue;
     const r = solve(start(level), { tongs: t, slot: s, limit });
     if (r.win) return { tongs: t, slot: s, total: t + s, line: r.line, sure };
     if (r.gaveUp) sure = false;
@@ -387,6 +376,8 @@ export function needs(level, limit = 200000) {
 export function hint(st, limit = 30000) {
   const r = solve(st, { tongs: helpersLeft(st, 'tongs'), slot: helpersLeft(st, 'slot'), limit });
   if (r.win && r.line.length) return { ...r.line[0], sure: true };
+  // A search that ran to the end without a win proves the room lost from here: no pick to light.
+  if (!r.gaveUp) return null;
   const fr = freeThings(st);
   const fit = fr.find(id => fits(st, id));
   if (fit !== undefined) return { id: fit, sure: false };

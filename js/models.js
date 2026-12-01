@@ -99,7 +99,7 @@ export const KINDS = {
     const o = [];
     box(o, 1, 3, 0, 3, 1, 3, c); box(o, 0, 0, 1, 2, 1, 3, c); box(o, 4, 4, 1, 2, 1, 3, c);
     box(o, 1, 3, 1, 2, 0, 0, c); box(o, 1, 3, 1, 2, 4, 4, c);
-    box(o, 2, 2, 4, 5, 2, 2, 'choc'); box(o, 3, 5, 5, 5, 2, 2, 'leaf');
+    box(o, 2, 2, 4, 5, 2, 2, 'choc'); box(o, 3, 4, 5, 5, 2, 2, 'leaf');
     return tidy(o);
   } },
   donut: { main: 'pink', name: 'Doughnuts', crate: '#ffd1e6', make(look) {
@@ -163,7 +163,8 @@ export const KINDS = {
     const o = [];
     box(o, 0, 3, 0, 1, 1, 2, c); box(o, 1, 2, 0, 1, 1, 2, 'white'); box(o, 4, 4, 0, 1, 1, 2, 'cream');
     o.push([5, 0, 1, c]);
-    return tidy(o).map(([x, y, z, k]) => [Math.min(x, 4), y, z, k]);
+    // Pulled in to the 5 voxels before tidy(), so the tip's coloured cube replaces the cream one there.
+    return tidy(o.map(([x, y, z, k]) => [Math.min(x, 4), y, z, k]));
   } },
   rocket: { main: 'sky', name: 'Rockets', crate: '#c4d3ff', make(look) {
     const c = pickLook(look, ['red', 'blue', 'purple']);
@@ -223,12 +224,13 @@ export function furniture(name, room) {
     case 'tub': box(o, 0, 5, 0, 3, 0, 9, '#ffffff'); box(o, 1, 4, 3, 3, 1, 8, '#9fd8ff'); box(o, 2, 3, 4, 5, 0, 0, '#a7aec0'); break;
     case 'desk': box(o, 0, 11, 4, 4, 0, 4, '#c98a4b'); box(o, 0, 0, 0, 3, 0, 4, '#a2683f'); box(o, 11, 11, 0, 3, 0, 4, '#a2683f'); box(o, 4, 6, 5, 7, 1, 1, '#3a3e4b'); break;
     case 'bench': box(o, 0, 11, 3, 3, 0, 5, '#a2683f'); box(o, 0, 1, 0, 2, 0, 5, '#3a3e4b'); box(o, 10, 11, 0, 2, 0, 5, '#3a3e4b'); box(o, 3, 5, 4, 4, 1, 2, '#ff4b5c'); break;
-    case 'washer': box(o, 0, 5, 0, 5, 0, 5, '#ffffff'); box(o, 1, 4, 1, 4, 6, 6, '#a7aec0'); box(o, 2, 3, 2, 3, 6, 6, '#9fd8ff'); box(o, 6, 11, 0, 5, 0, 5, '#ffffff'); box(o, 7, 10, 1, 4, 6, 6, '#a7aec0'); break;
+    case 'washer': box(o, 0, 5, 0, 5, 0, 5, '#ffffff'); box(o, 1, 4, 1, 4, 5, 5, '#a7aec0'); box(o, 2, 3, 2, 3, 5, 5, '#9fd8ff'); box(o, 6, 11, 0, 5, 0, 5, '#ffffff'); box(o, 7, 10, 1, 4, 5, 5, '#a7aec0'); break;
     case 'trunk': box(o, 0, 5, 0, 3, 0, 4, '#7a4a2e'); box(o, 0, 5, 4, 4, 0, 4, '#a2683f'); box(o, 0, 5, 2, 2, 5, 5, '#e8a948'); break;
     case 'easel': box(o, 1, 1, 0, 8, 2, 2, '#a2683f'); box(o, 4, 4, 0, 8, 2, 2, '#a2683f'); box(o, 0, 5, 3, 7, 3, 3, '#ffffff'); box(o, 1, 2, 4, 5, 4, 4, '#ff6fb3'); box(o, 3, 4, 5, 6, 4, 4, '#3f7cff'); break;
     case 'planter': box(o, 0, 5, 0, 2, 0, 11, '#e0714a'); box(o, 0, 5, 3, 3, 0, 11, '#7a4a2e'); for (let z = 1; z < 11; z += 3) box(o, 2, 3, 4, 6, z, z + 1, '#36c46f'); break;
     case 'surf': box(o, 2, 3, 0, 11, 0, 0, '#1fc6bd'); box(o, 2, 3, 2, 9, 1, 1, '#ffd23f'); box(o, 0, 5, 0, 0, 0, 5, '#ffe8b8'); break;
     case 'ladder': box(o, 0, 0, 0, 11, 2, 2, '#a2683f'); box(o, 5, 5, 0, 11, 2, 2, '#a2683f'); for (let y = 1; y < 11; y += 3) box(o, 0, 5, y, y, 2, 2, '#c98a4b'); break;
   }
-  return o;
+  // The boxes overlap (water in the tub, a pillow on the bed); the later one keeps the place.
+  return tidy(o);
 }
