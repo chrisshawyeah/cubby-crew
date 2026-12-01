@@ -93,7 +93,8 @@ export function misses(spec, m) {
   else if (m.needs === null) out.push('not proven winnable with its helpers');
   else if (m.needs !== spec.needs) out.push(`needs ${m.needs} helpers, not ${spec.needs}`);
   else if (m.needs > 0 && !m.sure) out.push('not proven to need a helper: the search without one gave up');
-  const band = (name, v, [lo, hi]) => { if (v < lo - 1e-9 || v > hi + 1e-9) out.push(`${name} ${pct(v)} outside ${pct(lo)}-${pct(hi)}`); };
+  // Asked as "inside?", so a rate that is not a number (no plays) is a miss too.
+  const band = (name, v, [lo, hi]) => { if (!(v >= lo - 1e-9 && v <= hi + 1e-9)) out.push(`${name} ${pct(v)} outside ${pct(lo)}-${pct(hi)}`); };
   band('reader', m.reader, spec.reader);
   if (m.helped === undefined) out.push('helped not measured'); else band('helped', m.helped, spec.helped);
   return out;

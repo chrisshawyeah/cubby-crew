@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   deal, start, pick, widen, canPick, free, freeThings, fits, stuck, won, solve, needs, hint, Game, levelPrint, RULES, overlaps, upNext,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
-import { play } from '../tools/players.mjs';
+import { play, misses } from '../tools/players.mjs';
 
 // A level by hand: things bottom first ({ kind, x, z } in half-cells), the line of cubbies, and settings.
 function make(things, queue, { open = 1, basket = 1, helpers = {} } = {}) {
@@ -229,6 +232,50 @@ test('the seed picker turns down a level it does not have, and reads --upto N as
   assert.equal(two.status, 0);
   assert.match(two.stdout, /^level 1: \d seeds pass$/m);
   assert.doesNotMatch(two.stdout, /^level 2/m);
+});
+
+test('the seed picker turns down flags and values it does not take, stops on a broken try, and writes only seeds it can place', () => {
+  // On a copy of the tool and the files it reads, so even a picker that writes when it should not
+  // leaves the real js/levels.js alone.
+  const dir = mkdtempSync(join(tmpdir(), 'pick-seeds-'));
+  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', 'tools/players.mjs', 'tools/pick-seeds.mjs']) {
+    mkdirSync(join(dir, dirname(f)), { recursive: true });
+    copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(dir, f));
+  }
+  const levels = join(dir, 'js/levels.js'), was = readFileSync(levels, 'utf8');
+  const run = (...a) => spawnSync(process.execPath, [join(dir, 'tools/pick-seeds.mjs'), ...a], { encoding: 'utf8', timeout: 60000 });
+  try {
+    for (const a of [['1', '--write=false'], ['1', '--upto='], ['1', '--set', '{}'], ['1', '--set=[]']]) {
+      const r = run(...a);
+      assert.equal(r.status, 2, a.join(' '));
+      assert.match(r.stderr, /usage:/, a.join(' '));
+    }
+    assert.equal(readFileSync(levels, 'utf8'), was, '--write=false writes nothing');
+    // Every deal of this one throws: that is an error to show, not "no seed passes".
+    assert.notEqual(run('1', '--set={"kinds":null}', '--upto', '1').status, 0);
+    // Level 1 written "seed: 1}" leaves 11 such lines for 12 levels: the second is level 3's, not 2's.
+    writeFileSync(levels, was.replace('seed: 1 }', 'seed: 1}'));
+    const r = run('2', '--write', '--upto', '1');
+    assert.notEqual(r.status, 0);
+    assert.equal(readFileSync(levels, 'utf8'), was.replace('seed: 1 }', 'seed: 1}'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the difficulty tool turns down a level it does not have and no plays, and a rate that is not a number misses', () => {
+  const run = (a, plays) => spawnSync(process.execPath, [fileURLToPath(new URL('../tools/difficulty.mjs', import.meta.url)), a],
+    { encoding: 'utf8', timeout: 60000, env: { ...process.env, PLAYS: plays } });
+  for (const [a, plays] of [['99', '300'], ['1', '0'], ['1', 'abc']]) {
+    const r = run(a, plays);
+    assert.equal(r.status, 2, `${a} PLAYS=${plays}`);
+    assert.match(r.stderr, /usage:/);
+  }
+  const spec = LEVELS[0];
+  assert.deepEqual(misses(spec, { needs: spec.needs, sure: true, reader: NaN, helped: NaN }), [
+    `reader NaN% outside ${Math.round(spec.reader[0] * 100)}%-${Math.round(spec.reader[1] * 100)}%`,
+    `helped NaN% outside ${Math.round(spec.helped[0] * 100)}%-${Math.round(spec.helped[1] * 100)}%`,
+  ]);
 });
 
 test('the planner finds the fewest helpers among every mix the level gives', () => {

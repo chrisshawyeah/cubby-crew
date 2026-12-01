@@ -162,6 +162,8 @@ export class Stage {
 
   // The lamp: make this thing glow for a few seconds.
   glow(id, seconds = 4) { this.glowId = id; this.glowUntil = this.time + seconds; this.dirty = true; }
+  // The lamp's glow goes out now.
+  clearGlow() { this.glowId = -1; this.glowUntil = 0; this.dirty = true; }
   shake(id) { this.shakes.set(id, this.time); }
 
   writeThings() {
@@ -325,20 +327,31 @@ export class Stage {
     const sun = new THREE.DirectionalLight('#ffffff', 2.1);
     sun.position.set(5, 12, 7);
     scene.add(sun);
-    const cam = new THREE.OrthographicCamera(-0.62, 0.62, 0.62, -0.62, -10, 10);
+    const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -10, 10);
     cam.position.set(Math.sin(0.6) * 3, 2.2, Math.cos(0.6) * 3);
     cam.lookAt(0, 0.38, 0);
-    const out = {};
+    cam.updateMatrixWorld();
+    const out = {}, p = new THREE.Vector3();
     for (const kind of kinds) {
       const vox = thingVoxels(kind, 0, 0);
       const m = new THREE.InstancedMesh(this.cubeGeo, this.mat, vox.length);
       let maxY = 0;
       for (const v of vox) maxY = Math.max(maxY, v[1]);
+      // The picture is framed to the model: every corner of its cubes as the camera sees them, with
+      // a little room round them, so no part of it is cut off at the picture's edge.
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       vox.forEach(([x, y, z, c], i) => {
         tmpM.makeScale(V * 1.25, V * 1.25, V * 1.25).setPosition(x * V * 1.25, (y + 0.5 - (maxY + 1) / 2) * V * 1.25 + 0.38, z * V * 1.25);
         m.setMatrixAt(i, tmpM);
         m.setColorAt(i, tmpC.set(COLORS[c] || c));
+        for (let k = 0; k < 8; k++) {
+          p.set((k & 1) - 0.5, (k >> 1 & 1) - 0.5, (k >> 2) - 0.5).applyMatrix4(tmpM).applyMatrix4(cam.matrixWorldInverse);
+          x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+        }
       });
+      const half = Math.max(x1 - x0, y1 - y0) / 2 * 1.1;
+      Object.assign(cam, { left: (x0 + x1) / 2 - half, right: (x0 + x1) / 2 + half, top: (y0 + y1) / 2 + half, bottom: (y0 + y1) / 2 - half });
+      cam.updateProjectionMatrix();
       scene.add(m);
       r.render(scene, cam);
       out[kind] = canvas.toDataURL('image/png');

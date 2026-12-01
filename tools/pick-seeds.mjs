@@ -11,20 +11,23 @@ import { LEVELS } from '../js/levels.js';
 import { measure, misses, pct } from './players.mjs';
 
 const args = process.argv.slice(2);
-const flag = name => args.find(a => a.startsWith(`--${name}`));
-const write = !!flag('write'), list = !!flag('list');
+// Flags are whole words: "--write=false" is not --write, and is turned down below as a word it does not know.
+const flag = name => args.find(a => a.startsWith(`--${name}=`));
+const write = args.includes('--write'), list = args.includes('--list');
 // "--upto N" takes the next word as its number, so that word is not read as a level as well.
 const uptoAt = args.indexOf('--upto');
-const upto = Number(uptoAt >= 0 ? args.splice(uptoAt, 2)[1] : flag('upto')?.split('=')[1] || 400);
-const set = flag('set') ? JSON.parse(flag('set').slice(6)) : {};
+const upto = Number(uptoAt >= 0 ? args.splice(uptoAt, 2)[1] : flag('upto')?.slice(7) ?? 400);
+let set = null;
+try { set = JSON.parse(flag('set')?.slice(6) ?? '{}'); } catch { /* not JSON: turned down below */ }
 const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
 const which = nums.length ? nums : LEVELS.map((_, i) => i + 1);
 // A level it does not have deals nothing, and every try of it failed quietly into "no seed passes";
 // a word it does not know was dropped, so "7x --write" rewrote every level. Both stop here instead.
-const unknown = args.find(a => !/^\d+$/.test(a) && !/^--(write|list|upto=|set=)/.test(a));
-const bad = unknown ?? which.find(n => n < 1 || n > LEVELS.length) ?? (Number.isInteger(upto) && upto > 0 ? undefined : '--upto');
+const unknown = args.find(a => !/^\d+$/.test(a) && !/^--(write|list)$|^--(upto|set)=/.test(a));
+const bad = unknown ?? which.find(n => n < 1 || n > LEVELS.length) ?? (Number.isInteger(upto) && upto > 0 ? undefined : '--upto') ??
+  (set?.constructor === Object ? undefined : '--set');
 if (bad !== undefined) {
-  console.error(`pick-seeds: ${bad}? levels are 1-${LEVELS.length}, and --upto takes a whole number of seeds\n` +
+  console.error(`pick-seeds: ${bad}? levels are 1-${LEVELS.length}, --upto takes a whole number of seeds and --set a JSON object\n` +
     'usage: node tools/pick-seeds.mjs [level ...] [--write] [--list] [--upto N] [--set=JSON]');
   process.exit(2);
 }
@@ -46,7 +49,8 @@ for (const n of which) {
   for (let seed = 1; seed <= upto; seed++) {
     const s = { ...spec, seed };
     let m;
-    try { m = measure(s, 300, true); } catch { continue; }
+    // A seed whose deal finds no room on the floor is skipped; any other error stops the run.
+    try { m = measure(s, 300, true); } catch (e) { if (!/no room on the floor/.test(e.message)) throw e; continue; }
     let miss = misses(s, m);
     if (!miss.length) {
       count++;
@@ -62,16 +66,22 @@ for (const n of which) {
   }
   if (list) { console.log(`level ${n}: ${count} seeds pass`); continue; }
   if (!found) {
-    console.log(`level ${n} ${spec.name}: no seed up to ${upto} passes; nearest ${best?.seed}: ${best?.miss.join('; ')}`);
+    console.log(`level ${n} ${spec.name}: no seed up to ${upto} passes; ` +
+      (best ? `nearest ${best.seed}: ${best.miss.join('; ')}` : 'none finds room on the floor for its deal'));
     continue;
   }
   const { seed, m } = found;
   console.log(`level ${n} ${spec.name}: seed ${seed} needs ${m.needs} reader ${pct(m.reader)} helped ${pct(m.helped)} random ${pct(m.random)} things ${m.things}`);
   if (write && !Object.keys(set).length) {
-    // The level's line ends with "seed: N }"; the n-th such line in the file is level n.
+    // The level's line ends with "seed: N }"; the n-th such line in the file is level n, but only
+    // when every level's line, and nothing else, ends so.
     const text = readFileSync(FILE, 'utf8');
     let k = 0;
     const out = text.replace(/seed: \d+ }/g, m0 => (++k === n ? `seed: ${seed} }` : m0));
+    if (k !== LEVELS.length) {
+      console.error(`pick-seeds: js/levels.js has ${k} lines ending "seed: N }" for ${LEVELS.length} levels, so which is level ${n} is not known; wrote nothing`);
+      process.exit(1);
+    }
     writeFileSync(FILE, out);
     LEVELS[n - 1].seed = seed;
   }
