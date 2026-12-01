@@ -1,0 +1,16 @@
+BRIEF.txt
+dist/
+.DS_Store
+node_modules/
+PLAN-*.md
+refs/
+RESEARCH.md
+verify/out/
+ios-app/build/
+ios-app/signing.env
+ios-app/node_modules/
+ios-app/ios/
+verify/perf-report.json
+REVIEW.md
+TASKS.md
+tune/
