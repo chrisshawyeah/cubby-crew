@@ -8,8 +8,6 @@
 <canvas id="gl" width="8" height="8" style="display:none"></canvas>
 <script type="module">
 import { Stage } from '../js/render.js';
-const stage = new Stage(document.getElementById('gl'));
-const pics = stage.pictures(['duck', 'book', 'ball'], 512);
 const g = document.getElementById('icon').getContext('2d');
 const sky = g.createLinearGradient(0, 0, 0, 512);
 sky.addColorStop(0, '#a9d6ff'); sky.addColorStop(0.55, '#cfe6ff'); sky.addColorStop(1, '#ffdcef');
@@ -19,10 +17,13 @@ const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w
 g.fillStyle = 'rgba(31,37,71,0.16)'; rr(70, 250, 372, 210, 48); g.fill();
 g.fillStyle = '#ffe48a'; rr(70, 236, 372, 210, 48); g.fill();
 g.fillStyle = 'rgba(0,0,0,0.08)'; rr(70, 400, 372, 46, 30); g.fill();
-// A picture that fails to load (pictures() returns none when its renderer fails) stops the page with
-// the error in its title, so a capture waiting for 'ready' fails at once instead of hanging.
+// A renderer that cannot start (no WebGL), or a picture that fails to load (pictures() returns none
+// when its renderer fails), stops the page with the error in its title, so a capture waiting for
+// 'ready' fails at once instead of hanging.
 const draw = (src, x, y, s) => new Promise((res, rej) => { const im = new Image(); im.onload = () => { g.drawImage(im, x, y, s, s); res(); }; im.onerror = () => rej(new Error(`no picture: ${src}`)); im.src = src; });
 try {
+  const stage = new Stage(document.getElementById('gl'));
+  const pics = stage.pictures(['duck', 'book', 'ball'], 512);
   await draw(pics.book, 78, 214, 180);
   await draw(pics.ball, 262, 214, 170);
   await draw(pics.duck, 140, 56, 236);

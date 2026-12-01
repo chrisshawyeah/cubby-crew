@@ -219,6 +219,9 @@ export class Stage {
     const d = 20;
     this.camera.position.set(Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + LIFT, Math.cos(this.yaw) * Math.cos(PITCH) * d);
     this.camera.lookAt(0, LIFT, 0);
+    // lookAt() leaves the camera's world matrices on the old turn until the next frame draws, so
+    // they are brought up to date here: a tap or a check before then reads the room as it now stands.
+    this.camera.updateMatrixWorld();
     // The two walls on the far side from the camera stand; the near two are left out.
     if (this.walls) {
       const cx = Math.sin(this.yaw), cz = Math.cos(this.yaw);
@@ -260,17 +263,22 @@ export class Stage {
   }
 
   // A point on the screen where this thing shows and a tap takes it (its middle when that works,
-  // else the middle of one of its cubes), in client pixels.
+  // else the top or a side of one of its cubes), in client pixels. The point must have this thing in
+  // front: a plain tap there takes a free thing and the tongs take a covered one, and the lamp's
+  // rings land on the thing itself rather than on one in front of it.
   pointOf(id) {
     const mid = this.screenOf(id);
-    if (this.thingAt(mid.x, mid.y) === id) return mid;
+    if (this.thingAt(mid.x, mid.y, true) === id) return mid;
     const t = this.level.things[id], run = this.runs[id];
     const rect = this.canvas.getBoundingClientRect();
     const v = new THREE.Vector3();
+    // A thing under another often shows only the sides of its cubes, so they are tried after the top.
     for (const [x, y, z] of [...run.vox].sort((a, b) => b[1] - a[1])) {
-      v.set(this.cellX(t) + x * V, (this.y[id] ?? 0) + (y + 0.9) * V, this.cellZ(t) + z * V).project(this.camera);
-      const p = { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
-      if (this.thingAt(p.x, p.y) === id) return p;
+      for (const [dx, dy, dz] of [[0, 0.9, 0], [0.4, 0.5, 0], [-0.4, 0.5, 0], [0, 0.5, 0.4], [0, 0.5, -0.4]]) {
+        v.set(this.cellX(t) + (x + dx) * V, (this.y[id] ?? 0) + (y + dy) * V, this.cellZ(t) + (z + dz) * V).project(this.camera);
+        const p = { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+        if (this.thingAt(p.x, p.y, true) === id) return p;
+      }
     }
     return mid;
   }

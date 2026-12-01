@@ -13,17 +13,31 @@ import { measure, misses, pct } from './players.mjs';
 const args = process.argv.slice(2);
 const flag = name => args.find(a => a.startsWith(`--${name}`));
 const write = !!flag('write'), list = !!flag('list');
-const upto = Number(flag('upto')?.split('=')[1] || 400);
+// "--upto N" takes the next word as its number, so that word is not read as a level as well.
+const uptoAt = args.indexOf('--upto');
+const upto = Number(uptoAt >= 0 ? args.splice(uptoAt, 2)[1] : flag('upto')?.split('=')[1] || 400);
 const set = flag('set') ? JSON.parse(flag('set').slice(6)) : {};
 const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
 const which = nums.length ? nums : LEVELS.map((_, i) => i + 1);
+// A level it does not have deals nothing, and every try of it failed quietly into "no seed passes";
+// a word it does not know was dropped, so "7x --write" rewrote every level. Both stop here instead.
+const unknown = args.find(a => !/^\d+$/.test(a) && !/^--(write|list|upto=|set=)/.test(a));
+const bad = unknown ?? which.find(n => n < 1 || n > LEVELS.length) ?? (Number.isInteger(upto) && upto > 0 ? undefined : '--upto');
+if (bad !== undefined) {
+  console.error(`pick-seeds: ${bad}? levels are 1-${LEVELS.length}, and --upto takes a whole number of seeds\n` +
+    'usage: node tools/pick-seeds.mjs [level ...] [--write] [--list] [--upto N] [--set=JSON]');
+  process.exit(2);
+}
 const FILE = new URL('../js/levels.js', import.meta.url);
 
 // How far a measure is from its bands, for "the one that misses least". A check it left out counts
-// as no miss, so for a measure that stopped early this is the least it can miss by.
+// as no miss, so for a measure that stopped early this is the least it can miss by. A count of
+// helpers not proven needed misses as a wrong count does, as in misses(), or such a seed would weigh
+// nothing and no later seed could ever be nearer.
 function distance(spec, m) {
   const off = (v, [lo, hi]) => (v === undefined ? 0 : v < lo ? lo - v : v > hi ? v - hi : 0);
-  return (m.needs !== undefined && m.needs !== spec.needs ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
+  const needsMiss = m.needs !== undefined && (m.needs !== spec.needs || (m.needs > 0 && !m.sure));
+  return (needsMiss ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
 }
 
 for (const n of which) {

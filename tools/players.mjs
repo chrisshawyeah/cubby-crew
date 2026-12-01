@@ -43,8 +43,9 @@ export function play(level, who, seed, helped = false) {
       const h = hint(st, 20000);
       // As in the game (Game.useLamp), a lamp that lights nothing is not spent.
       if (h) { lamps++; used++; }
-      if (h && h.slot) { st = widen(st).st; continue; }
-      if (h) { const r1 = pick(st, h.id, { tongs: !!h.tongs }); if (r1) { st = r1.st; continue; } }
+      // The +1 or tongs the lamp lights is a helper of its own, counted as in the stuck branch below.
+      if (h && h.slot) { st = widen(st).st; used++; continue; }
+      if (h) { const r1 = pick(st, h.id, { tongs: !!h.tongs }); if (r1) { st = r1.st; if (h.tongs) used++; continue; } }
     }
     if (stuck(st)) {
       if (!helped) return { win: false, helpers: used };

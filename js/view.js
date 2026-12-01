@@ -6,7 +6,7 @@ export const PITCH = 0.98;   // how far the camera looks down, in radians (about
 export const WALL_H = 1.5;   // wall height, in floor cells
 export const LIFT = (WALL_H * 0.5 - 0.3) * 0.5; // how high above the floor the camera aims
 export const V = 1 / 5;      // a voxel, as a part of a floor cell: a thing (5 across) fills its cell
-export const MIN_TAP = 44;   // the smallest a thing may be on the screen, in pixels across
+export const MIN_TAP = 44;   // the smallest a thing may be under a finger (the phone), in pixels across
 
 // How far above the camera's aim a freshly dealt room's highest cube shows, in world units, at the
 // turn that lifts it most (when its corner points straight away from the camera).
