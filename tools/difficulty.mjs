@@ -4,6 +4,12 @@ import { measure, misses, pct } from './players.mjs';
 
 const only = process.argv[2] ? [Number(process.argv[2])] : LEVELS.map((_, i) => i + 1);
 const plays = Number(process.env.PLAYS || 300);
+// A level it does not have dealt nothing and threw; no plays (or not a number) gave NaN rates.
+if (!only.every(n => Number.isInteger(n) && n >= 1 && n <= LEVELS.length) || !(Number.isInteger(plays) && plays > 0)) {
+  console.error(`difficulty: levels are 1-${LEVELS.length}, and PLAYS is a whole number of games\n` +
+    'usage: PLAYS=300 node tools/difficulty.mjs [level]');
+  process.exit(2);
+}
 for (const n of only) {
   const spec = LEVELS[n - 1];
   const t0 = Date.now();

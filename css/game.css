@@ -68,8 +68,9 @@ button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .crate.next .n { border-style: dashed; font-size: 11px; }
 .crate.empty { background: rgba(255, 255, 255, 0.35); box-shadow: none; border: 2px dashed rgba(255, 255, 255, 0.9); }
 .crate.enter { animation: crate-in 0.35s cubic-bezier(.2, 1.4, .4, 1); }
-.crate.leave { animation: crate-out 0.32s ease-in forwards; }
 .crate.bump { animation: bump 0.22s; }
+/* After .bump: a cubby that fills as its last thing lands has both, and is carried off. */
+.crate.leave { animation: crate-out 0.32s ease-in forwards; }
 @keyframes crate-in { from { transform: translateX(40px) scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes crate-out { to { transform: translateY(-40px) scale(0.7); opacity: 0; } }
 @keyframes bump { 50% { transform: scale(1.08); } }
@@ -119,7 +120,7 @@ body.tongs-on #room { cursor: crosshair; }
 .tool.lit { box-shadow: 0 0 0 5px rgba(255, 210, 63, 0.8); }
 
 /* ---- the effects layer ---- */
-#fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 5; }
+#fx { position: fixed; inset: 0; width: 100vw; height: 100dvh; pointer-events: none; z-index: 5; }
 
 /* ---- a card over the room: won, or out of room ---- */
 .veil { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: rgba(31, 37, 71, 0.32); padding: 16px; }

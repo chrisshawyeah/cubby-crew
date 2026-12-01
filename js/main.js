@@ -84,7 +84,8 @@ function startLevel(num, { fresh = false } = {}) {
 }
 
 function save() {
-  if (mode === 'won') return;
+  // An untouched room keeps no save (one would read as a changed room after an update).
+  if (mode === 'won' || !(game.moves.length || game.undos || game.lamps)) return;
   store.set(`game.${n}`, game.save(print));
 }
 
@@ -96,7 +97,7 @@ function drawAll(instant = false) {
   // Drawn at once, the board as it stands: the steps still queued to show earlier picks (a full
   // cubby carried off, things pulled from the basket, the lamp's rings and light, the win, the
   // pictures in flight) no longer apply.
-  if (instant) { drawn++; fx.cancel(); lit(); }
+  if (instant) { drawn++; fx.cancel(); lit(); stage?.clearGlow(); }
   drawTop();
   drawShelf(instant);
   drawBasket();
@@ -185,13 +186,15 @@ function drawBasket(st = game.st) {
 function drawTools() {
   // No helpers before the 3D room arrives, or when it cannot: a lamp would be spent with nothing to light.
   const st = game.st, playing = mode !== 'won' && !!stage;
+  // Stuck with the Basket full card on its way: the lamp and the tongs wait for it (it offers what helps).
+  const due = mode === 'play' && !tongsOn && stuck(st);
   const set = (name, left, can) => {
     $(`${name}-n`).textContent = left;
     $(name).disabled = !(playing && can && left > 0);
   };
-  set('lamp', game.left('lamp'), !won(st));
+  set('lamp', game.left('lamp'), !won(st) && !due);
   set('undo', game.left('undo'), game.moves.length > 0);
-  set('tongs', game.left('tongs'), !won(st));
+  set('tongs', game.left('tongs'), !won(st) && !due);
   set('slot', game.left('slot'), !won(st));
   $('tongs').setAttribute('aria-pressed', String(tongsOn));
 }
@@ -245,7 +248,8 @@ function tap(x, y) {
     sound.nope();
     stage.shake(id);
     if (check.why === 'covered') say('Something rests on it. Take what is on top first.', 1800);
-    if (check.why === 'full') { say('Basket full. Pick something a cubby wants.', 2000, true); $('basket').classList.add('full'); setTimeout(() => $('basket').classList.remove('full'), 450); }
+    // A flash of red; the red of a Basket full card shown meanwhile stays.
+    if (check.why === 'full') { say('Basket full. Pick something a cubby wants.', 2000, true); $('basket').classList.add('full'); setTimeout(() => { if (mode !== 'stuck') $('basket').classList.remove('full'); }, 450); }
     return;
   }
   const from = stage.screenOf(id);
@@ -253,6 +257,9 @@ function tap(x, y) {
   const events = game.play({ id, tongs: tongsOn });
   if (!events) return;
   if (tongsOn) { tongsOn = false; document.body.classList.remove('tongs-on'); }
+  // The lamp's glow and lit helper were for the board before this pick.
+  stage.clearGlow();
+  lit();
   buzz.tick();
   stage.sync(game.st);
   const shown = show(events, before, from);
@@ -288,7 +295,9 @@ function show(events, before, from) {
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
-      const spot = ev.spot;
+      // The cubby carried off: the one the thing went into, or the one the basket filled the step
+      // before. Only that cubby is marked (a later pick may have drawn another at its spot).
+      const spot = ev.spot, gone = q === before.next ? before.spots[spot].q : q - 1;
       // What the cubby that opens next takes out of the basket.
       const pulls = [];
       let j = i + 1;
@@ -296,7 +305,7 @@ function show(events, before, from) {
       setTimeout(() => {
         if (was !== drawn) return;
         const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
-        if (c) { c.innerHTML = c.innerHTML.replace(/>\d+\/\d+</, '>Full<'); c.classList.add('leave'); }
+        if (c && Number(c.dataset.q) === gone) { c.innerHTML = c.innerHTML.replace(/>\d+\/\d+</, '>Full<'); c.classList.add('leave'); }
         sound.done();
         const p = crateRect(spot);
         fx.poof(p.x, p.y, '#36c46f');
@@ -304,20 +313,24 @@ function show(events, before, from) {
       t += LEAVE;
       if (!pulls.length) { redrawSoon(t); continue; }
       // No redraw until the pulled things have left their slots: read where they sit, then redraw
-      // (the new cubby slides in, the basket closes up) and fly them over.
-      clearTimeout(redrawTimer);
-      redrawAt = performance.now() + t + 50;
-      // Another fill after this one: the cubby that opened here fills too and is carried off in
-      // turn, so the board is drawn as it stands after this step, not as it ends.
-      const sat = inBasket, left = inBasket.filter(id => !pulls.includes(id));
-      const step = j < events.length && { ...game.st, next: q + 1, basket: left, spots: game.st.spots.map((c, s) => (s === spot ? { q, n: pulls.length } : c)) };
+      // (the new cubby slides in, the basket closes up) and fly them over. A redraw due later (for
+      // an earlier pick still showing) is kept.
+      const hold = performance.now() + t + 50;
+      if (hold > redrawAt) { clearTimeout(redrawTimer); redrawAt = hold; }
+      // The cubby that opened here is drawn as this pick left it, even once a later pick has moved
+      // on past it (that pick carries it off in turn); the rest of the shelf as it stands. Another
+      // fill after this one: the cubby that opened here fills too and is carried off in turn, so the
+      // basket is drawn as it stands after this step, not as it ends.
+      const sat = inBasket, left = inBasket.filter(id => !pulls.includes(id)), opened = { q, n: pulls.length }, last = j === events.length;
       q++; inBasket = left;
       setTimeout(() => {
         if (was !== drawn) return;
         const at = pulls.map(id => slotRect(sat.indexOf(id)));
-        if (step) { drawShelf(false, step); drawBasket(step); } else drawAll();
+        const st = last ? game.st : { ...game.st, next: opened.q + 1, basket: left };
+        drawShelf(false, { ...st, spots: st.spots.map((c, s) => (s === spot ? opened : c)) });
+        drawBasket(st);
         pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
-        if (!step) redrawSoon(420);
+        if (last) redrawSoon(420);
       }, t);
       t += 420;
     }
@@ -359,15 +372,17 @@ function win(wait) {
       { text: 'All rooms', run: openRooms, go: last },
     ], clean ? `<div class="stars" role="img" aria-label="A star: tidied with no helpers">${STAR}</div>` : '');
   const was = drawn;
-  // Gone to the room list meanwhile: no cheer behind it; the card shows once it closes.
-  setTimeout(() => { if (was !== drawn || !$('rooms-page').hidden) return; fx.party(); sound.win(); winCard(); }, wait);
+  // Gone to the room list meanwhile: no cheer behind it; the card shows once it closes (and is not
+  // shown again here if it is up already).
+  setTimeout(() => { if (was !== drawn || !$('rooms-page').hidden || !$('card-veil').hidden) return; fx.party(); sound.win(); winCard(); }, wait);
 }
 // The win card, kept to show once more back from the room list, without counting or cheering again.
 let winCard = () => {};
 
 function showStuck() {
-  // Not with the tongs taken up (they are the way on), nor behind the room list (it comes on closing).
-  if (mode !== 'play' || !stuck(game.st) || tongsOn || !$('rooms-page').hidden) return;
+  // Not with the tongs taken up (they are the way on), nor behind the room list (it comes on closing),
+  // nor before the 3D room arrives (it shows then) or when it cannot (no helper can work on the room).
+  if (mode !== 'play' || !stuck(game.st) || tongsOn || !$('rooms-page').hidden || !stage) return;
   mode = 'stuck';
   sound.jam();
   drawBasket();
@@ -411,14 +426,14 @@ function restart() {
 // ---- helpers ---------------------------------------------------------------------------------
 
 function undo() {
-  if (mode === 'won' || !game.canUndo()) return;
+  if (mode === 'won' || !stage || !game.canUndo()) return;
   game.undo();
   sound.undo();
   if (mode === 'stuck') { closeCard(); mode = 'play'; }
   stage?.sync(game.st, false);
   drawAll(true);
   save();
-  teachStart();
+  if (stuck(game.st)) showStuck(); else teachStart();
 }
 
 function widenBasket() {
@@ -451,9 +466,10 @@ function lamp() {
   drawTools();
   if (h.slot) { lit('slot'); return say('The lamp says: take one more basket slot (+1).', LESSON_MS); }
   stage?.glow(h.id, 4);
-  // Rings over it too, so it shows however small it is or wherever it hides.
-  const was = drawn;
-  for (let k = 0; k < 6; k++) setTimeout(() => { if (was === drawn && stage && game.st.where[h.id] === 0) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
+  // Rings over it too, so it shows however small it is or wherever it hides, while the board is
+  // the one it was lit on (a pick or an undo moves it on).
+  const was = drawn, st = game.st;
+  for (let k = 0; k < 6; k++) setTimeout(() => { if (was === drawn && stage && game.st === st) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
   if (h.tongs) { lit('tongs'); return say('The lamp says: use the tongs on the glowing thing.', LESSON_MS); }
   // Not sure of a win: the pick may fit no open cubby yet, and then it waits in the basket.
   say(h.sure ? 'The lamp lights a safe pick.' : fits(game.st, h.id) ? 'The lamp lights one that fits a cubby.' : 'The lamp lights one for the next cubby. It waits in the basket.', 2200);
@@ -483,7 +499,8 @@ function openRooms() {
     const kinds = L.kinds.slice(0, 3).map(kind => (pics[kind] ? `<img src="${pics[kind]}" alt="">` : '')).join('');
     b.innerHTML = `<span class="num">${k}</span><span class="pics">${kinds}</span><span class="nm">${L.name}</span><span class="mark">${done ? 'Tidy' : open ? '' : 'Locked'}${star ? ` <span class="star">${STAR}</span>` : ''}</span>`;
     b.setAttribute('aria-label', `Level ${k}, ${L.name}${done ? ', tidy' : ''}${star ? ', with a star' : ''}${open ? '' : ', locked'}`);
-    b.addEventListener('click', () => { $('rooms-page').hidden = true; startLevel(k); });
+    // No room to switch to before the 3D room arrives or when it cannot (its notice stays).
+    b.addEventListener('click', () => { if (!stage) return; $('rooms-page').hidden = true; startLevel(k); });
     li.append(b);
     return li;
   }));
@@ -525,7 +542,7 @@ function wire() {
   $('undo').addEventListener('click', () => { sound.unlock(); undo(); });
   $('tongs').addEventListener('click', () => { sound.unlock(); setTongs(!tongsOn); });
   $('slot').addEventListener('click', () => { sound.unlock(); widenBasket(); });
-  $('again').addEventListener('click', () => { sound.unlock(); if (game.moves.length || game.undos || game.lamps) restart(); });
+  $('again').addEventListener('click', () => { sound.unlock(); if (stage && (game.moves.length || game.undos || game.lamps)) restart(); });
   $('rooms').addEventListener('click', () => { sound.unlock(); openRooms(); });
   // Back from the room list, the card it covered (a win or a full basket) comes back, and a full
   // basket found while the list was open shows its card now.
@@ -552,7 +569,8 @@ function wire() {
 
 // A new version loads only between rooms (not started yet, as #again counts it, or the room just
 // won), so a room in play is never cut short. It loads at an address of its own, so a cached copy
-// of the old page cannot come back in its place.
+// of the old page cannot come back in its place, and so do its scripts and styles (the deploy,
+// .github/workflows/pages.yml, names them by build).
 async function checkForUpdate() {
   if (BUILD === 'dev') return;
   try {
@@ -583,6 +601,8 @@ async function loadStage() {
     stage.setLevel(level, spec, game.st);
     paint();
     drawTools();
+    // A room that came back stuck before the 3D room arrived: its Basket full card shows now.
+    showStuck();
     let last = performance.now();
     const frame = now => {
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -607,7 +627,11 @@ if (asked !== null) {
   store.set('reached', Math.max(k, store.get('reached') || 1));
   history.replaceState(null, '', location.pathname);
   startLevel(k);
-} else startLevel(store.get('at') || 1);
+} else {
+  // The room last played, if it is open (a stray number in storage opens no rooms).
+  const at = clamp(store.get('at'));
+  startLevel(isOpen(at) ? at : 1);
+}
 loadStage();
 
 // For tests and the journeys: the game as it stands.

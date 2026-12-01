@@ -29,6 +29,15 @@ jobs:
           cp -r index.html manifest.webmanifest icon-*.png css js vendor _site/
           sed -i "s/<meta name=\"build\" content=\"dev\">/<meta name=\"build\" content=\"${GITHUB_SHA::7}\">/" _site/index.html
           grep -q "content=\"${GITHUB_SHA::7}\"" _site/index.html
+          # The page's own scripts and styles at addresses of this build, so a reload for a new version
+          # cannot take the last one's from the browser's cache: the page asks for them with ?v=, and
+          # the import map sends every import of js/ (render.js too) to the same address.
+          v="?v=${GITHUB_SHA::7}"
+          map=$(for f in js/*.js; do printf '"./%s": "./%s%s", ' "$f" "$f" "$v"; done)
+          sed -i -E "s#(href|src)=\"((css|js)/[a-z]+\.(css|js))\"#\1=\"\2$v\"#g; s#\"imports\": \{ #&$map#" _site/index.html
+          grep -q "src=\"js/main.js$v\"" _site/index.html
+          grep -q "href=\"css/game.css$v\"" _site/index.html
+          grep -q "\"./js/render.js\": \"./js/render.js$v\"" _site/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -94,38 +94,52 @@ test('every floor cell is at least 44 pixels across on the phone (a finger), and
 });
 
 // A check run straight after the room turns (or is first built) reads the camera before the next
-// frame draws, so the camera's matrices must already hold the new turn.
-test('straight after the room is built or turned, the camera aims at the middle of the view', () => {
+// frame draws, so the camera's matrices must already hold the new turn. The middle of the view shows
+// at every turn, so a corner of the floor is checked too: turning the room by an angle shows it where
+// the view before the turn showed that corner turned the other way.
+test('straight after the room is built or turned, the camera aims at the middle of the view and shows the new turn', () => {
   const s = room(LEVELS[0], STAGES.phone);
-  const v = new THREE.Vector3();
+  const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   for (const dYaw of [0, 1.2, -2.5]) {
+    const before = s.camera.clone();
     if (dYaw) s.turn(dYaw);
     v.set(0, LIFT, 0).project(s.camera);
     assert.ok(Math.hypot(v.x, v.y) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)})`);
+    const was = new THREE.Vector3(1, 0, 1).applyAxisAngle(up, -dYaw).project(before);
+    v.set(1, 0, 1).project(s.camera);
+    assert.ok(Math.hypot(v.x - was.x, v.y - was.y) < 1e-6, `after turning ${dYaw}: the corner shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), not (${was.x.toFixed(3)}, ${was.y.toFixed(3)})`);
   }
 });
 
 // The lamp rings a thing at pointOf(), and the journeys click there. The thing itself must be in
 // front at that point (a plain tap takes a free thing there, the tongs a covered one) whenever the
-// top or a side of any of its cubes shows.
-test('the point found for a thing has it in front whenever a face of one of its cubes shows', () => {
-  const faces = [[0, 0.9, 0], [0.4, 0.5, 0], [-0.4, 0.5, 0], [0, 0.5, 0.4], [0, 0.5, -0.4]];
-  const [w, h] = STAGES.phone, v = new THREE.Vector3();
-  const front = (s, id, [x, y, z]) => {
-    v.set(x, y, z).project(s.camera);
-    return s.thingAt((v.x + 1) / 2 * w, (1 - v.y) / 2 * h, true) === id;
+// top or a side of one of its cubes shows. What shows is read from the room itself, ray by ray over
+// a grid across each face, not from pointOf's own samples or thingAt's rules for taps.
+test('the point found for a thing has it in front whenever the top or a side of one of its cubes shows', () => {
+  const [w, h] = STAGES.phone, v = new THREE.Vector3(), ndc = new THREE.Vector2();
+  // The thing whose cube is nearest along the ray at a pixel, or -1.
+  const shown = (s, x, y) => {
+    s.raycaster.setFromCamera(ndc.set(x / w * 2 - 1, 1 - y / h * 2), s.camera);
+    const hit = s.raycaster.intersectObject(s.things, false)[0];
+    return hit ? s.owner[hit.instanceId] : -1;
   };
+  // Nine points across each face of a cube (the top and the four sides), just inside it.
+  const faces = [[1, 1], [0, 1], [0, -1], [2, 1], [2, -1]].map(([axis, side]) =>
+    [-0.3, 0, 0.3].flatMap(a => [-0.3, 0, 0.3].map(b => { const q = [a, b]; q.splice(axis, 0, side * 0.45); return q; })));
   for (const spec of LEVELS) {
     const s = room(spec, STAGES.phone);
     // The four corner views, by quarter turns from the one each room starts at.
     for (let k = 0; k < 4; k++) {
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
-        const p = s.pointOf(t.id);
-        if (s.thingAt(p.x, p.y, true) === t.id) continue;
-        const shows = s.runs[t.id].vox.some(([x, y, z]) => faces.some(([dx, dy, dz]) =>
-          front(s, t.id, [s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + dy) * V, s.cellZ(t) + (z + dz) * V])));
-        assert.ok(!shows, `${spec.name}, turn ${k}: the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows, but its point has another thing in front`);
+        const p = s.pointOf(t.id), at = shown(s, p.x, p.y);
+        // Its own cube at its point, or nothing (a donut's hole) and a tap there takes it.
+        if (at === t.id || (at === -1 && s.thingAt(p.x, p.y, true) === t.id)) continue;
+        const whole = s.runs[t.id].vox.some(([x, y, z]) => faces.some(face => face.every(([dx, dy, dz]) => {
+          v.set(s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + 0.5 + dy) * V, s.cellZ(t) + (z + dz) * V).project(s.camera);
+          return shown(s, (v.x + 1) / 2 * w, (1 - v.y) / 2 * h) === t.id;
+        })));
+        assert.ok(!whole, `${spec.name}, turn ${k}: a face of the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows whole, but its point (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) shows ${at < 0 ? 'nothing' : `thing ${at}`}`);
       }
     }
   }
