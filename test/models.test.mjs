@@ -9,7 +9,7 @@ import { Fx } from '../js/fx.js';
 // points at the vendored copy, so the cartoon shapes are built and measured without a browser.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
-const { build } = await import('../js/toon.js');
+const { build, blobTexture } = await import('../js/toon.js');
 
 // Every model and piece of furniture, by name, as its list of parts.
 const MODELS = [
@@ -68,11 +68,10 @@ test('every piece of furniture stands in the cells its rooms keep clear', () => 
 });
 
 // A rounded box's faces are flat out to where its rounding starts, so the toon shading lies evenly
-// on a wall, a rug or a tub's water, and a thin wide panel is no pyramid. Boxes under a quarter of a
-// cell are a few pixels on a phone and keep one square a face.
-test('a rounded box keeps each face flat out to its rounding, a thin wide panel too', () => {
+// on a wall, a rug or a tub's water, and a thin wide panel or a small clock hand is no pyramid.
+test('a rounded box keeps each face flat out to its rounding, a thin wide panel and a small one too', () => {
   for (const [name, parts] of MODELS) {
-    for (const { s, c } of parts.filter(({ s }) => s[0] === 'box' && Math.max(s[1], s[2], s[3]) >= 0.25)) {
+    for (const { s, c } of parts.filter(({ s }) => s[0] === 'box')) {
       const g = build([{ s, c, p: [0, 0, 0] }]);
       const P = g.attributes.position, N = g.attributes.normal;
       const half = [s[1] / 2, s[2] / 2, s[3] / 2], r = s[4] ?? 0.06;
@@ -86,16 +85,51 @@ test('a rounded box keeps each face flat out to its rounding, a thin wide panel 
   }
 });
 
-// Two parts of different colours with their flat tops in one plane (a drink in its mug, water in its
-// tub) flicker as the room turns: the depth buffer cannot tell which is in front.
-test('no two parts of different colours share a flat top where they overlap', () => {
+// The outline pushes each corner out along its normal, so the copies of one corner (a cone's tip, a
+// dome's top, a box's edge) must face one way, or the outline opens a hole there.
+test('every part\'s outline stays closed: the copies of a corner face one way', () => {
+  for (const [name, parts] of MODELS) for (const part of parts) {
+    const g = build([part]), P = g.attributes.position, N = g.attributes.normal, seen = new Map();
+    for (let i = 0; i < P.count; i++) {
+      const at = [P.getX(i), P.getY(i), P.getZ(i)].map(v => v.toFixed(4)).join(), n = [N.getX(i), N.getY(i), N.getZ(i)];
+      const o = seen.get(at) ?? seen.set(at, n).get(at);
+      assert.ok(Math.hypot(o[0] - n[0], o[1] - n[1], o[2] - n[2]) < 1e-3, `${name}: a ${part.s[0]}'s corner at ${at} faces two ways`);
+    }
+    g.dispose();
+  }
+});
+
+// Two parts of different colours with flat faces in one plane, facing the same way where they
+// overlap (a drink in its mug, a dial on its clock, a sticker on its block), flicker as the room
+// turns: the depth buffer cannot tell which is in front. A box has six flat faces and a puck two, at
+// the ends of its axis; a face counts wherever the part's turn leaves it square to x, y or z. A face
+// turned down is never drawn: the room's camera and the pictures' both look down (js/render.js).
+test('no two parts of different colours share a flat face where they overlap', () => {
+  const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   for (const [name, parts] of MODELS) {
-    const tops = parts.filter(p => !p.r && (p.s[0] === 'box' || p.s[0] === 'puck')).map(p => ({ c: p.c, b: partsBox([p]) }));
-    for (const [i, A] of tops.entries()) for (const B of tops.slice(i + 1)) {
-      const over = A.b.x0 < B.b.x1 && B.b.x0 < A.b.x1 && A.b.z0 < B.b.z1 && B.b.z0 < A.b.z1;
-      assert.ok(A.c === B.c || !over || Math.abs(A.b.y1 - B.b.y1) > 1e-3, `${name}: a ${A.c} top and a ${B.c} top both at ${A.b.y1.toFixed(3)}`);
+    const faces = [];
+    for (const p of parts.filter(p => p.s[0] === 'box' || p.s[0] === 'puck')) {
+      const b = partsBox([p]), lo = [b.x0, b.y0, b.z0], hi = [b.x1, b.y1, b.z1];
+      for (const own of p.s[0] === 'box' ? axes : [axes[1]]) {
+        const w = new THREE.Vector3(...own).applyEuler(new THREE.Euler(...(p.r || [0, 0, 0])));
+        const ax = [w.x, w.y, w.z].findIndex(v => Math.abs(v) > 0.9999);
+        if (ax >= 0) for (const side of [0, 1]) if (ax !== 1 || side) faces.push({ c: p.c, hex: (COLORS[p.c] || p.c).toLowerCase(), ax, side, at: (side ? hi : lo)[ax], lo, hi });
+      }
+    }
+    for (const [i, A] of faces.entries()) for (const B of faces.slice(i + 1)) {
+      if (A.hex === B.hex || A.ax !== B.ax || A.side !== B.side || Math.abs(A.at - B.at) > 1e-3) continue;
+      const over = [0, 1, 2].every(o => o === A.ax || (A.lo[o] < B.hi[o] && B.lo[o] < A.hi[o]));
+      assert.ok(!over, `${name}: a ${A.c} face and a ${B.c} face both at ${'xyz'[A.ax]} = ${A.at.toFixed(3)}`);
     }
   }
+});
+
+// The page draws in sRGB (js/render.js), so the shadow's brown is read as sRGB too, or it comes out
+// a pale tan.
+test('the soft shadow is the warm brown it is drawn in', () => {
+  const t = blobTexture(8);
+  assert.equal(t.colorSpace, THREE.SRGBColorSpace);
+  t.dispose();
 });
 
 test('a doughnut\'s sprinkles lie flat on its icing, each turned its own way', () => {

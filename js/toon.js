@@ -52,17 +52,26 @@ export function puck(rt, rb, h, r = 0.04, seg = 18) {
   return new THREE.LatheGeometry(pts, seg);
 }
 
+// A lathe gives its top point the normal of the last slope, turned round with each copy of the
+// point, so the copies face apart and the outline (pushed out along them) opens at the tip. A dome's
+// top and a cone's rounded tip face straight up.
+function lathe(pts, seg) {
+  const g = new THREE.LatheGeometry(pts, seg), N = g.attributes.normal;
+  for (let i = pts.length - 1; i < N.count; i += pts.length) N.setXYZ(i, 0, 1, 0);
+  return g;
+}
+
 // A dome: half of a ball of radius r squashed to h tall, its flat side down at y = 0.
 export function dome(r, h, seg = 16) {
   const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(r, 0)];
   for (let i = 1; i <= 5; i++) { const a = i / 5 * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * h)); }
-  return new THREE.LatheGeometry(pts, seg);
+  return lathe(pts, seg);
 }
 
 // A cone of radius r at the bottom, h tall, standing on its middle, its tip a little rounded.
 export function cone(r, h, seg = 16) {
   const pts = [new THREE.Vector2(0, -h / 2), new THREE.Vector2(r * 0.96, -h / 2), new THREE.Vector2(r, -h / 2 + 0.02), new THREE.Vector2(r * 0.12, h / 2 - 0.02), new THREE.Vector2(0, h / 2)];
-  return new THREE.LatheGeometry(pts, seg);
+  return lathe(pts, seg);
 }
 
 // One part's geometry, centred (a dome stands on y = 0). Small parts get fewer corners: they are
@@ -70,7 +79,7 @@ export function cone(r, h, seg = 16) {
 // plain box, for floor tiles.
 function shape([kind, a, b, c, d]) {
   switch (kind) {
-    case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : Math.max(a, b, c) < 0.25 ? 2 : 4); }
+    case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : 4); }
     case 'ball': return new THREE.SphereGeometry(a, a < 0.08 ? 6 : a < 0.2 ? 9 : 12, a < 0.08 ? 5 : a < 0.2 ? 7 : 9);
     case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : 14);
     case 'ring': return new THREE.TorusGeometry(a, b, b < 0.05 ? 4 : 7, a < 0.15 ? 10 : 18);
@@ -163,6 +172,7 @@ export function blobTexture(size = 64) {
     data[i] = 92; data[i + 1] = 52; data[i + 2] = 32; data[i + 3] = Math.round(a * 255);
   }
   const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
