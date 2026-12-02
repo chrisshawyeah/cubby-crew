@@ -163,7 +163,10 @@ function drawShelf(instant, st = game.st) {
     next.innerHTML = '<span class="label">Next</span><span class="n">none</span>';
     next.setAttribute('aria-label', 'No more cubbies in line');
   }
-  shelf.replaceChildren(...frag, next);
+  // Cubbies kept are left where they stand: taken out and put back, one bouncing would bounce again.
+  for (const e of [...shelf.children]) if (!frag.includes(e)) e.remove();
+  frag.forEach((e, i) => { if (shelf.children[i] !== e) shelf.insertBefore(e, shelf.children[i] ?? null); });
+  shelf.append(next);
 }
 
 function drawBasket(st = game.st) {
@@ -173,7 +176,7 @@ function drawBasket(st = game.st) {
     const id = st.basket[i];
     const s = el('div', 'slot' + (i >= level.basket ? ' extra' : ''));
     s.dataset.i = i;
-    if (id !== undefined) { s.innerHTML = picture(level.things[id].kind); s.setAttribute('aria-label', KINDS[level.things[id].kind].name.replace(/s$/, '')); }
+    if (id !== undefined) { s.dataset.id = id; s.innerHTML = picture(level.things[id].kind); s.setAttribute('aria-label', KINDS[level.things[id].kind].name.replace(/s$/, '')); }
     slots.push(s);
   }
   b.replaceChildren(...slots);
@@ -338,8 +341,18 @@ function show(events, before, from) {
       redrawSoon(t);
     } else if (ev.t === 'basket') {
       const kind = level.things[ev.id].kind, k = basketIndex++;
-      // No tag once a cubby opened by a later pick has taken the thing out of the basket again.
-      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); if (game.st.basket.includes(ev.id)) nameTag(slotRect(k), ev.id); } });
+      // Its slot as the basket is drawn: drawn already, or the first free one past things a cubby
+      // filling meanwhile has yet to pull (its redraw is held till then).
+      const at = () => { const s = [...$('basket').querySelectorAll('.slot')], i = s.findIndex(e => e.dataset.id === String(ev.id)); return i >= 0 ? i : Math.max(k, s.findIndex(e => !e.dataset.id)); };
+      // No tag once a cubby opened by a later pick has taken the thing out of the basket again; a
+      // redraw held meanwhile, it shows where it lands until then.
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(at()), { onEnd: () => {
+        sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 });
+        if (!game.st.basket.includes(ev.id)) return;
+        const i = at(), s = $('basket').querySelectorAll('.slot')[i];
+        if (s && !s.dataset.id) { s.dataset.id = ev.id; s.innerHTML = picture(kind); }
+        nameTag(slotRect(i), ev.id);
+      } });
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
@@ -375,7 +388,8 @@ function show(events, before, from) {
       setTimeout(() => {
         if (was !== drawn) return;
         const at = pulls.map(id => slotRect(sat.indexOf(id)));
-        const st = last ? game.st : { ...game.st, next: opened.q + 1, basket: left };
+        // What later picks put in the basket meanwhile stays at its end.
+        const st = last ? game.st : { ...game.st, next: opened.q + 1, basket: [...left, ...game.st.basket.filter(id => !sat.includes(id))] };
         drawShelf(false, { ...st, spots: st.spots.map((c, s) => (s === spot ? opened : c)) });
         drawBasket(st);
         pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
@@ -521,7 +535,8 @@ function lamp() {
   // the one it was lit on (a pick or an undo moves it on).
   const was = drawn, st = game.st;
   for (let k = 0; k < 6; k++) setTimeout(() => { if (was === drawn && stage && game.st === st) { const p = stage.pointOf(h.id); fx.ring(p.x, p.y, '#ffd23f', 10, 34, 0.55, 4); } }, k * 520);
-  if (h.tongs) { lit('tongs'); return say('The lamp says: use the tongs on the glowing thing.', LESSON_MS); }
+  // Tongs already in hand: nothing to take up (lit, they would read as a tap that puts them down).
+  if (h.tongs) { if (!tongsOn) lit('tongs'); return say('The lamp says: use the tongs on the glowing thing.', LESSON_MS); }
   // Not sure of a win: the pick may fit no open cubby yet, and then it waits in the basket.
   say(h.sure ? 'The lamp lights a safe pick.' : fits(game.st, h.id) ? 'The lamp lights one that fits a cubby.' : 'The lamp lights one for the next cubby. It waits in the basket.', 2200);
 }

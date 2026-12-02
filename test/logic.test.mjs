@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   deal, start, pick, widen, canPick, free, freeThings, fits, stuck, won, solve, needs, hint, Game, levelPrint, RULES, overlaps, upNext,
-  helpersLeft, basketFull, rng,
+  helpersLeft, basketFull, rng, mixes,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
 import { play, misses } from '../tools/players.mjs';
@@ -215,10 +215,7 @@ test('the helped test player spends a lamp only when it lights something, as the
 // The fewest helpers that still tidy the room from a board (each mix of those left, fewest first),
 // or null when none does.
 function fewest(st) {
-  const tries = [];
-  for (let t = 0; t <= helpersLeft(st, 'tongs'); t++) for (let s = 0; s <= helpersLeft(st, 'slot'); s++) tries.push([t, s]);
-  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
-  for (const [t, s] of tries) if (solve(st, { tongs: t, slot: s, limit: 60000 }).win) return t + s;
+  for (const [t, s] of mixes(helpersLeft(st, 'tongs'), helpersLeft(st, 'slot'))) if (solve(st, { tongs: t, slot: s, limit: 60000 }).win) return t + s;
   return null;
 }
 

@@ -4,7 +4,7 @@ import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
 import { KINDS, ROOMS, partsBox } from '../js/models.js';
-import { cellPixels, reach, LIFT, MIN_TAP, V } from '../js/view.js';
+import { cellPixels, LIFT, MIN_TAP, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
 test('there are at least 10 levels, each with its room, its kinds and its helpers', () => {
@@ -92,7 +92,8 @@ test('every floor cell is at least 44 pixels across on the phone (a finger), and
   for (const [id, [w, h]] of Object.entries(STAGES)) {
     const least = id === 'phone' ? MIN_TAP : MIN_CLICK;
     for (const spec of LEVELS) {
-      const px = cellPixels(w, h, spec.grid, reach(deal(spec)));
+      // Framed as the room frames itself: as high as its stacks or its walls, whichever shows higher.
+      const px = cellPixels(w, h, spec.grid, room(spec, [w, h]).top);
       assert.ok(px >= least, `${spec.name} on the ${id}: ${px.toFixed(1)} px`);
     }
   }
@@ -146,11 +147,12 @@ test('the room is drawn in its own toon material', () => {
 // samples, not from pointOf's samples or thingAt's rules for taps.
 test('the point found for a thing has its model in front whenever a patch of it shows', () => {
   const [w, h] = STAGES.phone, v = new THREE.Vector3(), ndc = new THREE.Vector2();
-  // The thing whose model is nearest along the ray at a pixel, or -1.
+  // The thing whose model is nearest along the ray at a pixel, or a doughnut whose hole the ray goes
+  // through nearer than that (what shows there is the doughnut's ring round it), or -1.
   const shown = (s, x, y) => {
     s.raycaster.setFromCamera(ndc.set(x / w * 2 - 1, 1 - y / h * 2), s.camera);
-    const hit = s.raycaster.intersectObjects(s.fills, false)[0];
-    return hit ? hit.object.userData.ids[hit.instanceId] : -1;
+    const hit = s.raycaster.intersectObjects(s.fills, false)[0], ring = s.hollow(hit?.distance ?? Infinity);
+    return ring >= 0 ? ring : hit ? hit.object.userData.ids[hit.instanceId] : -1;
   };
   for (const spec of LEVELS) {
     const s = room(spec, STAGES.phone);
@@ -159,7 +161,10 @@ test('the point found for a thing has its model in front whenever a patch of it 
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
         const p = s.pointOf(t.id), at = shown(s, p.x, p.y);
-        if (at === t.id) continue;
+        if (at === t.id) {
+          assert.equal(s.thingAt(p.x, p.y, !s.free[t.id]), t.id, `${spec.name}, turn ${k}: a tap at the point of ${t.kind} ${t.id}`);
+          continue;
+        }
         // A grid of 16 by 16 pixels over the box the thing fills on the screen (pointOf tries 12 by 12,
         // and no pixel of one is a pixel of the other); a patch of 4 by 4 of them all showing it, a
         // quarter of the box each way, is a part a finger could find.
@@ -200,6 +205,26 @@ test('a tap on the middle of a doughnut takes the doughnut, not the thing under 
     }
   }
   assert.ok(resting > 0, 'no doughnut rests on another thing, so nothing here was tried');
+});
+
+// Only a doughnut has a hole a tap goes through. Another thing's box has empty corners (a sock's
+// above its foot), and a ray through the middle of that box may meet nothing of it there, so it is
+// never taken as a tap on that thing.
+test('only a doughnut is tapped through its middle', () => {
+  const v = new THREE.Vector3(), ndc = new THREE.Vector2();
+  for (const spec of LEVELS) {
+    const s = room(spec, STAGES.phone);
+    for (let k = 0; k < 4; k++) {
+      s.turn(Math.PI / 2);
+      for (const t of s.level.things) {
+        const b = s.runs[t.id].box;
+        v.set(s.cellX(t) + (b.x0 + b.x1) / 2, s.y[t.id] + (b.y0 + b.y1) / 2, s.cellZ(t) + (b.z0 + b.z1) / 2).project(s.camera);
+        s.raycaster.setFromCamera(ndc.set(v.x, v.y), s.camera);
+        const at = s.hollow(Infinity);
+        assert.ok(at < 0 || s.level.things[at].kind === 'donut', `${spec.name}, turn ${k}: a ray through the middle of ${t.kind} ${t.id} goes through the hole of ${s.level.things[at]?.kind} ${at}`);
+      }
+    }
+  }
 });
 
 // The camera aims low in the room (LIFT), and the far corner of the walls stands higher than most
@@ -250,6 +275,30 @@ test('the tree and the cloud in the window stay on its glass, behind its bars', 
       assert.ok(b.z1 > glass.z1, `${at}: behind the glass`);
       for (const bar of bars) assert.ok(b.z1 < bar.z1, `${at}: its front ${b.z1.toFixed(3)} is in front of a bar's ${bar.z1.toFixed(3)}`);
     }
+  }
+});
+
+// The wall's parts of different colours never share a flat face in one plane where they overlap (they
+// would flicker as the room turns), and the trunk in its window is rounded like every outlined part
+// (its outline closes), an outline's width above the glass's foot and clear of the glass in front.
+test('the wall\'s parts share no flat face, and the trunk in its window is rounded, on the glass', () => {
+  for (const along of new Set(LEVELS.flatMap(spec => spec.grid))) {
+    const parts = wallParts(along, ROOMS.bedroom), boxes = parts.filter(p => p.s[0] === 'box');
+    for (const [i, a] of boxes.entries()) for (const c of boxes.slice(i + 1)) {
+      if (a.c === c.c) continue;
+      const A = partsBox([a]), C = partsBox([c]);
+      for (const [ax, lo, hi] of [['x', 'x0', 'x1'], ['y', 'y0', 'y1'], ['z', 'z0', 'z1']]) {
+        // Two faces facing the same way in one plane; the floor hides those facing down.
+        const same = [lo, hi].filter(e => Math.abs(A[e] - C[e]) < 1e-3 && e !== 'y0');
+        const meet = ['x', 'y', 'z'].filter(o => o !== ax).every(o => Math.min(A[o + '1'], C[o + '1']) - Math.max(A[o + '0'], C[o + '0']) > 1e-3);
+        assert.ok(!same.length || !meet, `a wall ${along} long: the ${a.c} and ${c.c} boxes share a face at ${ax} = ${A[same[0]]?.toFixed(3)}`);
+      }
+    }
+    const glass = partsBox(parts.filter(p => p.c === '#a6e0ff'));
+    const trunk = parts.find(p => p.c === '#b06a3b'), b = partsBox([trunk]);
+    assert.ok(trunk.s[4] > 0, `a wall ${along} long: the trunk is a sharp box`);
+    assert.ok(b.y0 >= glass.y0 + OUTLINE - 1e-9, `a wall ${along} long: the trunk's outline runs below the glass, at ${(b.y0 - OUTLINE).toFixed(3)}`);
+    assert.ok(b.z1 - glass.z1 > 1e-3, `a wall ${along} long: the trunk's front is ${(b.z1 - glass.z1).toFixed(4)} in front of the glass`);
   }
 });
 

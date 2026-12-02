@@ -9,7 +9,7 @@ import { Fx } from '../js/fx.js';
 // points at the vendored copy, so the cartoon shapes are built and measured without a browser.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
-const { build, blobTexture } = await import('../js/toon.js');
+const { build, blobTexture, rbox } = await import('../js/toon.js');
 
 // Every model and piece of furniture, by name, as its list of parts.
 const MODELS = [
@@ -82,6 +82,27 @@ test('a rounded box keeps each face flat out to its rounding, a thin wide panel 
       }
       g.dispose();
     }
+  }
+});
+
+// rbox() asked for too few squares a face, or an odd number, still makes a whole rounded box: as wide
+// each way from its middle, every corner with a normal, and each face flat out to its rounding.
+test('a rounded box asked for two, three or five squares a face is still whole, even and flat', () => {
+  const half = [0.5, 0.25, 0.4], r = 0.1;
+  for (const n of [2, 3, 5]) {
+    const g = rbox(1, 0.5, 0.8, r, n), P = g.attributes.position, N = g.attributes.normal;
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox;
+    for (let ax = 0; ax < 3; ax++) {
+      assert.ok(Math.abs(min.getComponent(ax) + half[ax]) < 1e-6 && Math.abs(max.getComponent(ax) - half[ax]) < 1e-6, `n = ${n}: from ${min.getComponent(ax).toFixed(3)} to ${max.getComponent(ax).toFixed(3)} along ${'xyz'[ax]}`);
+      for (const o of [0, 1, 2].filter(o => o !== ax)) {
+        let reach = 0;
+        for (let i = 0; i < P.count; i++) if (Math.abs(N.getComponent(i, ax)) > 0.9999) reach = Math.max(reach, Math.abs(P.getComponent(i, o)));
+        assert.ok(reach >= half[o] - r - 1e-6, `n = ${n}: faces flat along ${'xyz'[ax]} only to ${reach.toFixed(3)} of ${half[o]} along ${'xyz'[o]}`);
+      }
+    }
+    for (let i = 0; i < N.count; i++) assert.ok(Math.abs(Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) - 1) < 1e-6, `n = ${n}: a corner with no normal`);
+    g.dispose();
   }
 });
 

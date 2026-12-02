@@ -50,12 +50,21 @@ test('the cards\' main button and the helpers\' counts are readable', () => {
 test('with less motion the praise and the name tags still show, standing still', () => {
   const css = source('css/game.css');
   const head = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(head >= 0, 'no rules for less motion');
+  const hidden = /opacity:\s*0(?![.\d])|display:\s*none|visibility:\s*hidden/;
+  const still = new Set();
   let depth = 0, end = css.indexOf('{', head);
   do { if (css[end] === '{') depth++; else if (css[end] === '}') depth--; end++; } while (depth > 0);
   for (const [, sel, body] of css.slice(css.indexOf('{', head) + 1, end - 1).matchAll(/([^{}]*)\{([^}]*)\}/g)) {
-    if (/\.(praise|nametag)\b/.test(sel)) assert.doesNotMatch(body, /opacity:\s*0(?![.\d])/, `hidden with less motion: ${sel.trim()}`);
+    if (/\.(praise|nametag)\b/.test(sel)) assert.doesNotMatch(body, hidden, `hidden with less motion: ${sel.trim()}`);
+    if (/animation:\s*none/.test(body)) sel.split(',').forEach(s => still.add(s.trim()));
   }
-  for (const sel of ['.praise', '.nametag']) assert.match(rule(css, sel).transform ?? '', /translate\(-50%/, `${sel} has no place of its own without its animation`);
+  for (const sel of ['.praise', '.nametag']) {
+    assert.ok(still.has(sel), `${sel} still moves with less motion`);
+    const d = rule(css, sel);
+    assert.match(d.transform ?? '', /translate\(-50%/, `${sel} has no place of its own without its animation`);
+    for (const k of ['opacity', 'display', 'visibility']) if (d[k]) assert.doesNotMatch(`${k}: ${d[k]}`, hidden, `${sel} is hidden without its animation`);
+  }
 });
 
 // iOS leaves the sound 'interrupted' (not 'suspended') after a call, a lock or another app; a tap
