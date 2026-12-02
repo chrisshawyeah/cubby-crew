@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   deal, start, pick, widen, canPick, free, freeThings, fits, stuck, won, solve, needs, hint, Game, levelPrint, RULES, overlaps, upNext,
+  helpersLeft, basketFull, rng,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
 import { play, misses } from '../tools/players.mjs';
@@ -209,6 +210,50 @@ test('the helped test player spends a lamp only when it lights something, as the
     [{ kind: 'apple', size: 1 }, { kind: 'book', size: 1 }, { kind: 'ball', size: 1 }],
   );
   assert.deepEqual(play(L, 'reader', 1, true), { win: false, helpers: 0 });
+});
+
+// The fewest helpers that still tidy the room from a board (each mix of those left, fewest first),
+// or null when none does.
+function fewest(st) {
+  const tries = [];
+  for (let t = 0; t <= helpersLeft(st, 'tongs'); t++) for (let s = 0; s <= helpersLeft(st, 'slot'); s++) tries.push([t, s]);
+  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
+  for (const [t, s] of tries) if (solve(st, { tongs: t, slot: s, limit: 60000 }).win) return t + s;
+  return null;
+}
+
+test('once the room needs helpers, the lamp lights a pick that keeps to the fewest of them', () => {
+  // A hasty player on the rooms with two tongs and a +1 mostly takes a thing that fits, else any
+  // free thing, by its own luck. On each of its first three boards that cannot be tidied without a
+  // helper, the pick the lamp lights, with the helper it spends, must leave a room that the fewest
+  // helpers still tidy. Searched with every helper at once, the old lamp spent more on 6 of these
+  // plays (levels 9, 11 and 12), and on levels 10 and 12 in the review that found it.
+  let checked = 0;
+  const bad = [];
+  for (const n of [9, 10, 11, 12]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = rng(seed * 31 + n);
+      let st = start(deal(LEVELS[n - 1])), seen = 0;
+      for (let k = 0; k < 90 && !won(st) && seen < 3; k++) {
+        if (!solve(st, { limit: 60000 }).win) {
+          const least = fewest(st);
+          if (least === null) break;
+          const h = hint(st);
+          assert.ok(h && h.sure, `level ${n}, play ${seed}: no sure pick lit on a room the helpers still tidy`);
+          const next = h.slot ? widen(st) : pick(st, h.id, { tongs: !!h.tongs });
+          const spent = next.st.used.tongs + next.st.used.slot - st.used.tongs - st.used.slot;
+          if (fewest(next.st) + spent !== least) bad.push(`level ${n}, play ${seed}, pick ${k}`);
+          checked++; seen++;
+        }
+        const fr = freeThings(st), fit = fr.filter(id => fits(st, id));
+        const pool = fit.length && r() < 0.7 ? fit : basketFull(st) ? fit : fr;
+        if (!pool.length) break;
+        st = pick(st, pool[Math.floor(r() * pool.length)]).st;
+      }
+    }
+  }
+  assert.ok(checked >= 60, `only ${checked} boards needed helpers`);
+  assert.deepEqual(bad, [], 'the lit pick spends more helpers than the room needs');
 });
 
 test('the helped test player counts the tongs a lamp lights as a helper of its own', () => {

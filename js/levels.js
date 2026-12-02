@@ -39,7 +39,7 @@ export const LEVELS = [
     helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.2, 0.5], helped: [0.65, 1], seed: 13 },
   { name: 'Art studio', room: 'studio', kinds: ['crayon', 'mug', 'block', 'apple', 'clock', 'cap', 'book'], per: 2, size: 3, open: 3, basket: 5,
     grid: [6, 6], piles: 4, layers: 3, flip: 0.85, mess: 0.3, keep: [[0, 0], [1, 0]],
-    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.03, 0.25], helped: [0.5, 0.9], seed: 21 },
+    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.03, 0.25], helped: [0.5, 0.9], seed: 275 },
   { name: 'Greenhouse', room: 'greenhouse', kinds: ['plant', 'apple', 'bottle', 'duck', 'mug', 'clock'], per: [3, 2, 2, 2, 2, 2], size: [3, 4], open: 3, basket: 5,
     grid: [6, 6], piles: 4, layers: 4, flip: 0.7, mess: 0.4, keep: [[0, 0], [0, 1]],
     helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.15, 0.4], helped: [0.55, 0.95], seed: 5 },

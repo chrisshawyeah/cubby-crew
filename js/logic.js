@@ -374,14 +374,21 @@ export function needs(level, limit = 200000) {
 // The lamp: a pick that still wins from here with the helpers left, or, when the planner finds none
 // within its budget, a free thing that fits, or else one whose cubby is next in line.
 export function hint(st, limit = 30000) {
-  // A win with no helper is looked for first. Searched with every helper at once, the planner tries
-  // the helpers inside the first pick before it tries the next pick, so it could light a pick that
-  // leaves only a line spending a helper while another pick still tidies the room without one.
+  // Every mix of the helpers left is tried, the fewest first (at the same count, +1s before tongs),
+  // as needs() does. Searched with every helper at once, the planner tries the helpers inside the
+  // first pick before it tries the next pick, so it could light a pick whose line spends two or
+  // three helpers while another pick still tidies the room with one, or with none.
   const tongs = helpersLeft(st, 'tongs'), slot = helpersLeft(st, 'slot');
-  let r = solve(st, { limit });
-  if (!r.win && tongs + slot > 0) r = solve(st, { tongs, slot, limit });
-  if (r.win && r.line.length) return { ...r.line[0], sure: true };
-  // A search that ran to the end without a win proves the room lost from here: no pick to light.
+  const tries = [];
+  for (let t = 0; t <= tongs; t++) for (let s = 0; s <= slot; s++) tries.push([t, s]);
+  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
+  let r;
+  for (const [t, s] of tries) {
+    r = solve(st, { tongs: t, slot: s, limit });
+    if (r.win && r.line.length) return { ...r.line[0], sure: true };
+  }
+  // The last search had every helper left: run to the end without a win, it proves the room lost
+  // from here, so there is no pick to light.
   if (!r.gaveUp) return null;
   const fr = freeThings(st);
   const fit = fr.find(id => fits(st, id));

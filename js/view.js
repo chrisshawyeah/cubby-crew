@@ -1,15 +1,16 @@
 // The camera's framing, as plain numbers, so the tests can check what the screen shows without a
 // browser (js/render.js uses it to frame the room).
-import { heightOf, thingVoxels } from './models.js';
+import { heightOf, thingBox } from './models.js';
 
 export const PITCH = 0.98;   // how far the camera looks down, in radians (about 56 degrees)
 export const WALL_H = 1.5;   // wall height, in floor cells
 export const LIFT = (WALL_H * 0.5 - 0.3) * 0.5; // how high above the floor the camera aims
-export const V = 1 / 5;      // a voxel, as a part of a floor cell: a thing (5 across) fills its cell
+export const V = 1 / 5;      // the unit things' heights are counted in (js/models.js heightOf), a fifth of a floor cell
 export const MIN_TAP = 44;   // the smallest a thing may be under a finger (the phone), in pixels across
 
-// How far above the camera's aim a freshly dealt room's highest cube shows, in world units, at the
-// turn that lifts it most (when its corner points straight away from the camera).
+// How far above the camera's aim a freshly dealt room's highest point shows, in world units, at the
+// turn that lifts it most (when its corner points straight away from the camera). Each thing counts
+// as the box its model fills (js/models.js, thingBox) at its own turn.
 export function reach(level) {
   const [W, D] = level.grid, top = [];
   let most = 0;
@@ -18,9 +19,10 @@ export function reach(level) {
     for (const j of level.under[t.id]) y0 = Math.max(y0, top[j]);
     top[t.id] = y0 + heightOf(t.kind) * V;
     const cx = t.x / 2 + 0.5 - W / 2, cz = t.z / 2 + 0.5 - D / 2;
-    for (const [x, y, z] of thingVoxels(t.kind, t.look, t.turn)) for (const dx of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) {
-      const far = Math.hypot(cx + (x + dx) * V, cz + (z + dz) * V);
-      most = Math.max(most, far * Math.sin(PITCH) + (y0 + (y + 1) * V - LIFT) * Math.cos(PITCH));
+    const b = thingBox(t.kind, t.turn);
+    for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) {
+      const far = Math.hypot(cx + x, cz + z);
+      most = Math.max(most, far * Math.sin(PITCH) + (y0 + b.y1 - LIFT) * Math.cos(PITCH));
     }
   }
   return most;

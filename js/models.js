@@ -1,236 +1,371 @@
-// The things and the room's furniture, drawn in code as little grids of cubes. x runs left to
-// right, y is up, z toward the front. A thing stands on a floor cell of 6 by 6 voxels and keeps to
-// at most 5 by 5 of it, so neighbours never touch.
+// The things and the room's furniture, drawn in code as chunky cartoon models: each is a list of
+// rounded parts (js/toon.js turns a list into one outlined, toon-shaded geometry). x runs left to
+// right, y is up, z toward the front, in floor cells (a cell is 1). A thing stands on the floor of
+// its cell, keeps within it (x and z from -0.5 to 0.5) so neighbours never touch, and stands `tall`
+// cells high: what rests on it rests at that height. Nothing here needs three.js or a page.
 //
-// To add a kind: write a function below that returns its voxels for a look (0 is the one the game
-// draws; 1 and 2 are spare colourings), add it to KINDS with its name and its cubby's colour, then
-// use it in a level's `kinds` (js/levels.js). Each kind needs its own shape and, within a level, its
-// own `main` colour (at least a quarter of its cubes; the tests check both).
+// A part: { s: shape, c: colour (a name in COLORS or a #hex), p: [x, y, z] (its middle; a dome's
+// base), r: [x, y, z] turns in radians (applied z, then y, then x), k: [x, y, z] stretch }.
+// Shapes: ['box', w, h, d, rounding], ['ball', r], ['puck', top r, bottom r, h, rounding],
+// ['ring', r, tube] (standing upright, facing z), ['cone', r, h], ['dome', r, h], ['caps', r, length].
+//
+// To add a kind: write its parts below, add it to KINDS with its name, its cubby's colour, its
+// height and its `main` colour, then use it in a level's `kinds` (js/levels.js). Each kind needs its
+// own shape and, within a level, its own main colour (at least a quarter of it; the tests check both).
 
+// A bright cartoon palette: saturated and warm, whites a warm ivory, darks warm too.
 export const COLORS = {
-  red: '#ff4b5c', orange: '#ff9a2e', yellow: '#ffd23f', green: '#36c46f', teal: '#1fc6bd',
-  blue: '#3f7cff', purple: '#9a5cf5', pink: '#ff6fb3', white: '#f7f2e8', brown: '#a2683f',
-  charcoal: '#3a3e4b', cream: '#ffd7a3', grey: '#a7aec0', terracotta: '#e0714a', tan: '#c98a4b',
-  lilac: '#c7a6ff', sky: '#9fd8ff', mint: '#8fe3b0', honey: '#e8a948', choc: '#7a4a2e', leaf: '#2fa05a',
-  navy: '#2d3f8f', rose: '#ffb3c7', black: '#2a2a33', teddy: '#c98f5c',
+  red: '#ff4f58', orange: '#ff9324', yellow: '#ffd23a', green: '#52c75e', teal: '#22c3b4',
+  blue: '#3f86ff', purple: '#9d5cf6', pink: '#ff73b2', white: '#fff8ec', brown: '#b06a3b',
+  charcoal: '#3f3a4a', cream: '#ffe2b8', grey: '#b7bccb', terracotta: '#ec7249', tan: '#dca063',
+  lilac: '#c9a8ff', sky: '#86cdff', mint: '#8fe6b4', honey: '#f2ab3c', choc: '#7a4529', leaf: '#2f9f4f',
+  navy: '#3550b8', rose: '#ffb1c6', black: '#2e2a35', teddy: '#d9975c', peach: '#ffc79c',
 };
 
-// v(list, x0, x1, y0, y1, z0, z1, colour): fill a box of voxels (both ends included).
-function box(out, x0, x1, y0, y1, z0, z1, c) {
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) out.push([x, y, z, c]);
-  return out;
-}
-// Later voxels replace earlier ones at the same place.
-function tidy(list) {
-  const m = new Map();
-  for (const v of list) m.set(`${v[0]},${v[1]},${v[2]}`, v);
-  return [...m.values()].filter(v => v[3]);
-}
-
-const pickLook = (look, options) => options[look % options.length];
+const P = (s, c, p, r, k) => ({ s, c, p, ...(r ? { r } : {}), ...(k ? { k } : {}) });
+const TAU = Math.PI * 2, Q = Math.PI / 2;
+const around = (n, f) => Array.from({ length: n }, (_, i) => f(i * TAU / n, i));
 
 export const KINDS = {
-  book: { main: 'blue', name: 'Books', crate: '#9fd8ff', make(look) {
-    const c = pickLook(look, ['blue', 'red', 'green']);
-    const o = [];
-    box(o, 0, 4, 0, 0, 0, 3, c); box(o, 0, 4, 2, 2, 0, 3, c);
-    box(o, 0, 3, 1, 1, 0, 3, 'white'); box(o, 4, 4, 1, 1, 0, 3, c);
-    box(o, 1, 2, 2, 2, 1, 2, 'yellow');
-    return tidy(o);
-  } },
-  sock: { main: 'pink', name: 'Socks', crate: '#ffc2dc', make(look) {
-    const [c, s] = pickLook(look, [['pink', 'white'], ['teal', 'white'], ['orange', 'yellow']]);
-    const o = [];
-    box(o, 1, 2, 0, 4, 1, 2, c); box(o, 1, 4, 0, 1, 1, 2, c);
-    box(o, 1, 2, 4, 4, 1, 2, s); box(o, 1, 2, 2, 2, 1, 2, s); box(o, 4, 4, 0, 1, 1, 2, s);
-    return tidy(o);
-  } },
-  teddy: { main: 'teddy', name: 'Teddies', crate: '#f2c99a', make(look) {
-    const [c, m] = pickLook(look, [['teddy', 'cream'], ['honey', 'cream'], ['grey', 'white']]);
-    const o = [];
-    box(o, 1, 3, 0, 2, 1, 3, c); box(o, 0, 0, 0, 0, 2, 3, c); box(o, 4, 4, 0, 0, 2, 3, c);
-    box(o, 1, 3, 3, 5, 1, 3, c); box(o, 1, 1, 6, 6, 2, 2, c); box(o, 3, 3, 6, 6, 2, 2, c);
-    box(o, 2, 2, 3, 3, 4, 4, m); box(o, 2, 2, 1, 1, 4, 4, m);
-    box(o, 1, 1, 4, 4, 4, 4, 'black'); box(o, 3, 3, 4, 4, 4, 4, 'black');
-    return tidy(o);
-  } },
-  ball: { main: 'orange', name: 'Balls', crate: '#ffd0a6', make(look) {
-    const [c, seam] = pickLook(look, [['orange', 'black'], ['red', 'white'], ['yellow', 'blue']]);
-    const o = [];
-    for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) for (let z = 0; z < 5; z++) {
-      if ((x - 2) ** 2 + (y - 2) ** 2 + (z - 2) ** 2 <= 5.5) o.push([x, y, z, x === 2 || y === 2 ? seam : c]);
-    }
-    return o;
-  } },
-  duck: { main: 'yellow', name: 'Ducks', crate: '#ffe48a', make(look) {
-    const c = pickLook(look, ['yellow', 'white', 'pink']);
-    const o = [];
-    box(o, 0, 3, 0, 1, 1, 3, c); box(o, 0, 0, 2, 2, 2, 2, c);
-    box(o, 2, 3, 2, 3, 1, 3, c); box(o, 4, 4, 2, 2, 2, 2, 'orange');
-    box(o, 3, 3, 3, 3, 1, 1, 'black'); box(o, 3, 3, 3, 3, 3, 3, 'black');
-    return tidy(o);
-  } },
-  block: { main: 'green', name: 'Blocks', crate: '#c9e8a4', make(look) {
-    const [c, l] = pickLook(look, [['green', 'white'], ['blue', 'yellow'], ['red', 'white']]);
-    const o = [];
-    box(o, 0, 3, 0, 3, 0, 3, c);
-    // a letter, a little plus, on the top and the faces you see
-    for (const [x, y, z] of [[1, 3, 1], [2, 3, 1], [1, 3, 2], [2, 3, 2], [1, 1, 3], [2, 1, 3], [1, 2, 3], [2, 2, 3], [3, 1, 1], [3, 2, 1], [3, 1, 2], [3, 2, 2]]) o.push([x, y, z, l]);
-    return tidy(o);
-  } },
-  car: { main: 'red', name: 'Cars', crate: '#ffb8b8', make(look) {
-    const c = pickLook(look, ['red', 'blue', 'orange']);
-    const o = [];
-    box(o, 0, 4, 1, 2, 1, 3, c); box(o, 1, 3, 3, 3, 1, 3, 'sky'); box(o, 1, 3, 4, 4, 1, 3, c);
-    for (const x of [0, 4]) for (const z of [1, 3]) o.push([x, 0, z, 'black']);
-    box(o, 4, 4, 2, 2, 1, 1, 'yellow'); box(o, 4, 4, 2, 2, 3, 3, 'yellow');
-    return tidy(o);
-  } },
-  mug: { main: 'purple', name: 'Mugs', crate: '#d9c8ff', make(look) {
-    const [c, d] = pickLook(look, [['purple', 'white'], ['teal', 'white'], ['white', 'red']]);
-    const o = [];
-    box(o, 0, 2, 0, 3, 1, 3, c); box(o, 1, 1, 3, 3, 2, 2, 'choc');
-    box(o, 3, 3, 1, 1, 2, 2, c); box(o, 3, 3, 2, 2, 2, 2, c); box(o, 3, 3, 3, 3, 2, 2, c); box(o, 4, 4, 1, 3, 2, 2, c);
-    box(o, 0, 2, 2, 2, 3, 3, d);
-    return tidy(o);
-  } },
-  apple: { main: 'red', name: 'Apples', crate: '#ffb7a8', make(look) {
-    const c = pickLook(look, ['red', 'green', 'yellow']);
-    const o = [];
-    box(o, 1, 3, 0, 3, 1, 3, c); box(o, 0, 0, 1, 2, 1, 3, c); box(o, 4, 4, 1, 2, 1, 3, c);
-    box(o, 1, 3, 1, 2, 0, 0, c); box(o, 1, 3, 1, 2, 4, 4, c);
-    box(o, 2, 2, 4, 5, 2, 2, 'choc'); box(o, 3, 4, 5, 5, 2, 2, 'leaf');
-    return tidy(o);
-  } },
-  donut: { main: 'pink', name: 'Doughnuts', crate: '#ffd1e6', make(look) {
-    const ic = pickLook(look, ['pink', 'choc', 'white']);
-    const o = [];
-    for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) {
-      const d = (x - 2) ** 2 + (z - 2) ** 2;
-      if (d < 1 || d > 6) continue;
-      o.push([x, 0, z, 'honey']);
-      o.push([x, 1, z, (x * 3 + z) % 5 === 0 ? 'yellow' : (x + z * 2) % 7 === 0 ? 'teal' : ic]);
-    }
-    return o;
-  } },
-  bottle: { main: 'teal', name: 'Bottles', crate: '#b9eee6', make(look) {
-    const c = pickLook(look, ['teal', 'lilac', 'green']);
-    const o = [];
-    box(o, 1, 2, 0, 3, 1, 2, c); box(o, 1, 2, 1, 2, 3, 3, 'white');
-    box(o, 1, 2, 4, 4, 1, 2, c); box(o, 1, 1, 5, 5, 1, 1, 'white'); box(o, 1, 1, 6, 6, 1, 1, 'red');
-    return tidy(o);
-  } },
-  plant: { main: 'green', name: 'Plants', crate: '#c7f0c9', make(look) {
-    const [p, l] = pickLook(look, [['terracotta', 'green'], ['white', 'leaf'], ['sky', 'green']]);
-    const o = [];
-    box(o, 1, 3, 0, 1, 1, 3, p); box(o, 1, 3, 2, 2, 1, 3, 'choc');
-    box(o, 2, 2, 3, 5, 2, 2, l); box(o, 1, 1, 4, 4, 2, 2, l); box(o, 0, 0, 5, 5, 2, 2, l);
-    box(o, 3, 3, 4, 4, 2, 2, l); box(o, 4, 4, 5, 5, 2, 2, l); box(o, 2, 2, 4, 4, 1, 1, l); box(o, 2, 2, 5, 5, 0, 0, l);
-    box(o, 2, 2, 4, 4, 3, 3, l); box(o, 2, 2, 5, 5, 4, 4, l);
-    return tidy(o);
-  } },
-  shoe: { main: 'navy', name: 'Shoes', crate: '#cfd6ff', make(look) {
-    const c = pickLook(look, ['navy', 'red', 'green']);
-    const o = [];
-    box(o, 0, 4, 0, 0, 1, 3, 'white'); box(o, 0, 4, 1, 1, 1, 3, c); box(o, 0, 1, 2, 2, 1, 3, c); box(o, 0, 0, 3, 3, 1, 3, c);
-    box(o, 2, 3, 1, 1, 2, 2, 'white');
-    return tidy(o);
-  } },
-  cap: { main: 'white', name: 'Caps', crate: '#ffd6d6', make(look) {
-    const [c, b] = pickLook(look, [['white', 'red'], ['blue', 'yellow'], ['green', 'white']]);
-    const o = [];
-    box(o, 0, 3, 0, 1, 0, 3, c); box(o, 1, 2, 2, 2, 1, 2, c); box(o, 4, 4, 0, 0, 0, 3, b);
-    box(o, 1, 1, 2, 2, 1, 1, b);
-    return tidy(o);
-  } },
-  clock: { main: 'pink', name: 'Clocks', crate: '#ffd0ea', make(look) {
-    const c = pickLook(look, ['pink', 'teal', 'yellow']);
-    const o = [];
-    box(o, 0, 4, 0, 3, 1, 2, c); box(o, 1, 3, 1, 2, 3, 3, 'white'); box(o, 2, 2, 2, 2, 3, 3, 'black');
-    box(o, 0, 0, 4, 4, 1, 2, 'grey'); box(o, 4, 4, 4, 4, 1, 2, 'grey'); box(o, 2, 2, 4, 4, 1, 1, c);
-    return tidy(o);
-  } },
-  gift: { main: 'purple', name: 'Gifts', crate: '#e7c9ff', make(look) {
-    const [c, r] = pickLook(look, [['purple', 'yellow'], ['red', 'white'], ['teal', 'pink']]);
-    const o = [];
-    box(o, 0, 4, 0, 2, 0, 4, c);
-    box(o, 2, 2, 0, 2, 0, 4, r); box(o, 0, 4, 0, 2, 2, 2, r);
-    box(o, 1, 1, 3, 3, 2, 2, r); box(o, 3, 3, 3, 3, 2, 2, r); box(o, 2, 2, 3, 3, 1, 1, r); box(o, 2, 2, 3, 3, 3, 3, r);
-    return tidy(o);
-  } },
-  crayon: { main: 'yellow', name: 'Crayons', crate: '#ffe7a8', make(look) {
-    const c = pickLook(look, ['yellow', 'red', 'green']);
-    const o = [];
-    box(o, 0, 3, 0, 1, 1, 2, c); box(o, 1, 2, 0, 1, 1, 2, 'white'); box(o, 4, 4, 0, 1, 1, 2, 'cream');
-    o.push([5, 0, 1, c]);
-    // Pulled in to the 5 voxels before tidy(), so the tip's coloured cube replaces the cream one there.
-    return tidy(o.map(([x, y, z, k]) => [Math.min(x, 4), y, z, k]));
-  } },
-  rocket: { main: 'sky', name: 'Rockets', crate: '#c4d3ff', make(look) {
-    const c = pickLook(look, ['red', 'blue', 'purple']);
-    const o = [];
-    box(o, 1, 2, 0, 4, 1, 2, 'sky'); box(o, 1, 2, 5, 5, 1, 2, c); box(o, 1, 2, 3, 3, 3, 3, 'white');
-    box(o, 0, 0, 0, 1, 1, 2, c); box(o, 3, 3, 0, 1, 1, 2, c);
-    return tidy(o);
-  } },
+  book: { main: 'blue', name: 'Books', crate: '#9fd8ff', tall: 0.62, parts: () => [
+    P(['box', 0.96, 0.13, 0.76, 0.05], 'blue', [0, 0.065, 0]),
+    P(['box', 0.84, 0.36, 0.68, 0.03], 'white', [0.04, 0.3, 0]),
+    P(['box', 0.96, 0.13, 0.76, 0.05], 'blue', [0, 0.535, 0]),
+    P(['box', 0.17, 0.6, 0.76, 0.07], 'blue', [-0.4, 0.3, 0]),
+    P(['box', 0.42, 0.03, 0.32, 0.015], 'yellow', [0.08, 0.605, 0]),
+    P(['box', 0.06, 0.18, 0.03, 0.01], 'red', [0.2, 0.36, 0.38]),
+  ] },
+  sock: { main: 'pink', name: 'Socks', crate: '#ffc2dc', tall: 0.98, parts: () => [
+    P(['caps', 0.17, 0.5], 'pink', [-0.12, 0.52, 0]),
+    P(['caps', 0.17, 0.36], 'pink', [0.05, 0.17, 0], [0, 0, Q]),
+    P(['ball', 0.172], 'white', [0.24, 0.17, 0]),
+    P(['ball', 0.15], 'white', [-0.17, 0.15, 0]),
+    P(['puck', 0.19, 0.19, 0.14, 0.05], 'white', [-0.12, 0.9, 0]),
+    P(['puck', 0.176, 0.176, 0.07, 0.02], 'white', [-0.12, 0.62, 0]),
+  ] },
+  teddy: { main: 'teddy', name: 'Teddies', crate: '#f2c99a', tall: 1.36, parts: () => [
+    P(['ball', 0.3], 'teddy', [0, 0.38, -0.02], null, [1.05, 1.1, 0.95]),
+    P(['ball', 0.19], 'cream', [0, 0.36, 0.17], null, [1, 1.1, 0.6]),
+    P(['ball', 0.31], 'teddy', [0, 0.96, 0]),
+    ...[-1, 1].flatMap(s => [
+      P(['ball', 0.11], 'teddy', [s * 0.22, 1.2, -0.03]),
+      P(['ball', 0.06], 'cream', [s * 0.22, 1.2, 0.05], null, [1, 1, 0.5]),
+      P(['ball', 0.042], 'black', [s * 0.115, 1.02, 0.26]),
+      P(['caps', 0.085, 0.2], 'teddy', [s * 0.3, 0.47, 0.06], [0, 0, s * 0.5]),
+      P(['ball', 0.13], 'teddy', [s * 0.17, 0.12, 0.14], null, [1, 0.9, 1.2]),
+    ]),
+    P(['ball', 0.12], 'cream', [0, 0.88, 0.24], null, [1.15, 0.9, 0.8]),
+    P(['ball', 0.048], 'black', [0, 0.92, 0.34]),
+    // A red scarf round the neck and its knot, so a teddy reads as one from behind too.
+    P(['ring', 0.21, 0.06], 'red', [0, 0.68, 0], [Q, 0, 0], [1, 1, 0.9]),
+    P(['ball', 0.08], 'red', [0.12, 0.62, 0.2], null, [1, 1.2, 0.7]),
+  ] },
+  ball: { main: 'orange', name: 'Balls', crate: '#ffd0a6', tall: 0.95, parts: () => [
+    P(['ball', 0.47], 'orange', [0, 0.475, 0]),
+    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0]),
+    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0], [0, Q, 0]),
+    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0], [Q, 0, 0]),
+  ] },
+  duck: { main: 'yellow', name: 'Ducks', crate: '#ffe48a', tall: 0.8, parts: () => [
+    P(['ball', 0.3], 'yellow', [-0.05, 0.27, 0], null, [1.35, 0.9, 1.05]),
+    P(['ball', 0.12], 'yellow', [-0.33, 0.42, 0], [0, 0, -0.7], [1.35, 0.75, 0.85]),
+    P(['ball', 0.21], 'yellow', [0.17, 0.59, 0]),
+    P(['ball', 0.1], 'orange', [0.37, 0.55, 0], null, [1.2, 0.55, 1.1]),
+    ...[-1, 1].flatMap(s => [
+      P(['ball', 0.04], 'black', [0.3, 0.66, s * 0.12]),
+      P(['ball', 0.14], 'honey', [-0.08, 0.33, s * 0.28], null, [1.4, 0.8, 0.35]),
+    ]),
+  ] },
+  block: { main: 'green', name: 'Blocks', crate: '#c9e8a4', tall: 0.78, parts: () => [
+    P(['box', 0.76, 0.76, 0.76, 0.12], 'green', [0, 0.38, 0]),
+    P(['box', 0.44, 0.44, 0.04, 0.06], 'yellow', [0, 0.38, 0.375]),
+    P(['box', 0.44, 0.44, 0.04, 0.06], 'yellow', [0, 0.38, -0.375]),
+    P(['box', 0.04, 0.44, 0.44, 0.06], 'pink', [0.375, 0.38, 0]),
+    P(['box', 0.04, 0.44, 0.44, 0.06], 'pink', [-0.375, 0.38, 0]),
+    P(['box', 0.44, 0.04, 0.44, 0.06], 'sky', [0, 0.755, 0]),
+  ] },
+  car: { main: 'red', name: 'Cars', crate: '#ffb8b8', tall: 0.84, parts: () => [
+    P(['box', 0.96, 0.34, 0.56, 0.14], 'red', [0, 0.36, 0]),
+    P(['box', 0.5, 0.3, 0.48, 0.12], 'red', [-0.06, 0.66, 0]),
+    P(['box', 0.42, 0.17, 0.5, 0.06], 'sky', [-0.06, 0.68, 0]),
+    P(['box', 0.52, 0.17, 0.38, 0.06], 'sky', [-0.06, 0.68, 0]),
+    ...[-1, 1].flatMap(sx => [-1, 1].flatMap(sz => [
+      P(['puck', 0.16, 0.16, 0.1, 0.03], 'charcoal', [sx * 0.29, 0.16, sz * 0.26], [Q, 0, 0]),
+      P(['puck', 0.06, 0.06, 0.11, 0.02], 'grey', [sx * 0.29, 0.16, sz * 0.265], [Q, 0, 0]),
+    ])),
+    P(['ball', 0.06], 'yellow', [0.43, 0.4, 0.16]), P(['ball', 0.06], 'yellow', [0.43, 0.4, -0.16]),
+  ] },
+  mug: { main: 'purple', name: 'Mugs', crate: '#d9c8ff', tall: 0.62, parts: () => [
+    P(['puck', 0.29, 0.27, 0.6, 0.06], 'purple', [-0.06, 0.3, 0]),
+    P(['puck', 0.24, 0.24, 0.04, 0.015], 'choc', [-0.06, 0.58, 0]),
+    P(['ring', 0.15, 0.055], 'purple', [0.24, 0.32, 0]),
+    P(['ball', 0.08], 'white', [-0.06, 0.33, 0.27], null, [1, 1, 0.35]),
+  ] },
+  apple: { main: 'red', name: 'Apples', crate: '#ffb7a8', tall: 0.95, parts: () => [
+    P(['ball', 0.43], 'red', [0, 0.4, 0], null, [1, 0.92, 1]),
+    P(['caps', 0.035, 0.14], 'choc', [0.02, 0.84, 0], [0, 0, -0.2]),
+    P(['ball', 0.13], 'leaf', [0.15, 0.87, 0], [0, 0, -0.5], [1, 0.3, 0.55]),
+    P(['ball', 0.08], 'white', [-0.18, 0.56, 0.27], null, [1, 1.3, 0.5]),
+  ] },
+  donut: { main: 'pink', name: 'Doughnuts', crate: '#ffd1e6', tall: 0.34, parts: () => [
+    P(['ring', 0.26, 0.16], 'honey', [0, 0.16, 0], [Q, 0, 0]),
+    P(['ring', 0.26, 0.145], 'pink', [0, 0.22, 0], [Q, 0, 0], [1, 1, 0.7]),
+    ...around(7, (a, i) => P(['caps', 0.022, 0.06], ['white', 'yellow', 'sky', 'mint'][i % 4], [Math.cos(a) * 0.27, 0.325, Math.sin(a) * 0.27], [Q, a * 1.7, 0])),
+  ] },
+  bottle: { main: 'teal', name: 'Bottles', crate: '#b9eee6', tall: 1.22, parts: () => [
+    P(['puck', 0.21, 0.21, 0.78, 0.08], 'teal', [0, 0.39, 0]),
+    P(['ball', 0.21], 'teal', [0, 0.78, 0], null, [1, 0.6, 1]),
+    P(['puck', 0.085, 0.085, 0.2, 0.03], 'teal', [0, 0.98, 0]),
+    P(['puck', 0.115, 0.115, 0.16, 0.04], 'red', [0, 1.13, 0]),
+    P(['puck', 0.216, 0.216, 0.3, 0.02], 'white', [0, 0.4, 0]),
+    P(['ball', 0.07], 'teal', [0, 0.42, 0.2], null, [0.8, 1.1, 0.4]),
+    P(['box', 0.05, 0.4, 0.03, 0.02], 'white', [-0.1, 0.68, 0.17]),
+  ] },
+  plant: { main: 'green', name: 'Plants', crate: '#c7f0c9', tall: 1.12, parts: () => [
+    P(['puck', 0.3, 0.22, 0.42, 0.05], 'terracotta', [0, 0.21, 0]),
+    P(['puck', 0.33, 0.33, 0.1, 0.04], 'terracotta', [0, 0.42, 0]),
+    P(['puck', 0.27, 0.27, 0.04, 0.01], 'choc', [0, 0.47, 0]),
+    ...around(5, (a, i) => P(['ball', 0.3], i % 2 ? 'leaf' : 'green', [Math.cos(a) * 0.14, 0.74, Math.sin(a) * 0.14], [0, Math.PI - a, 0.55], [0.4, 1, 0.55])),
+    P(['ball', 0.3], 'green', [0, 0.82, 0], null, [0.4, 1, 0.5]),
+  ] },
+  shoe: { main: 'navy', name: 'Shoes', crate: '#cfd6ff', tall: 0.64, parts: () => [
+    P(['box', 0.92, 0.14, 0.42, 0.07], 'white', [0, 0.07, 0]),
+    P(['ball', 0.24], 'navy', [0.22, 0.2, 0], null, [1.15, 0.75, 0.85]),
+    P(['box', 0.55, 0.36, 0.4, 0.14], 'navy', [-0.12, 0.3, 0]),
+    P(['box', 0.36, 0.2, 0.4, 0.1], 'navy', [-0.24, 0.52, 0]),
+    P(['ball', 0.12], 'charcoal', [-0.22, 0.61, 0], null, [1.3, 0.3, 1]),
+    P(['box', 0.32, 0.06, 0.41, 0.03], 'white', [-0.1, 0.3, 0]),
+    P(['box', 0.05, 0.03, 0.3, 0.015], 'white', [0.02, 0.48, 0]),
+    P(['box', 0.05, 0.03, 0.3, 0.015], 'white', [0.12, 0.42, 0]),
+  ] },
+  cap: { main: 'white', name: 'Caps', crate: '#ffd6d6', tall: 0.42, parts: () => [
+    P(['dome', 0.33, 0.36], 'white', [-0.08, 0.02, 0]),
+    P(['puck', 0.335, 0.335, 0.05, 0.02], 'red', [-0.08, 0.045, 0]),
+    P(['ball', 0.12], 'red', [0.19, 0.2, 0], null, [0.3, 1, 1]),
+    P(['puck', 0.27, 0.27, 0.05, 0.025], 'red', [0.21, 0.045, 0], null, [1, 1, 1.1]),
+    P(['ball', 0.05], 'red', [-0.08, 0.38, 0]),
+  ] },
+  clock: { main: 'pink', name: 'Clocks', crate: '#ffd0ea', tall: 0.92, parts: () => [
+    P(['puck', 0.36, 0.36, 0.26, 0.08], 'pink', [0, 0.46, 0], [Q, 0, 0]),
+    P(['puck', 0.28, 0.28, 0.04, 0.015], 'white', [0, 0.46, 0.13], [Q, 0, 0]),
+    P(['box', 0.035, 0.18, 0.02, 0.01], 'black', [0, 0.53, 0.155]),
+    P(['box', 0.14, 0.035, 0.02, 0.01], 'black', [0.06, 0.46, 0.155]),
+    P(['ball', 0.03], 'black', [0, 0.46, 0.16]),
+    ...[-1, 1].flatMap(s => [
+      P(['dome', 0.14, 0.12], 'yellow', [s * 0.2, 0.76, 0], [0, 0, -s * 0.5]),
+      P(['ball', 0.06], 'charcoal', [s * 0.2, 0.08, 0]),
+    ]),
+    P(['ball', 0.045], 'yellow', [0, 0.85, 0]),
+  ] },
+  gift: { main: 'purple', name: 'Gifts', crate: '#e7c9ff', tall: 0.84, parts: () => [
+    P(['box', 0.78, 0.56, 0.78, 0.08], 'purple', [0, 0.28, 0]),
+    P(['box', 0.86, 0.14, 0.86, 0.06], 'lilac', [0, 0.6, 0]),
+    P(['box', 0.14, 0.58, 0.8, 0.03], 'yellow', [0, 0.3, 0]),
+    P(['box', 0.8, 0.58, 0.14, 0.03], 'yellow', [0, 0.3, 0]),
+    P(['box', 0.15, 0.15, 0.88, 0.03], 'yellow', [0, 0.6, 0]),
+    P(['box', 0.88, 0.15, 0.15, 0.03], 'yellow', [0, 0.6, 0]),
+    P(['ball', 0.13], 'yellow', [-0.11, 0.73, 0], [0, 0, 0.5], [1.2, 0.7, 0.6]),
+    P(['ball', 0.13], 'yellow', [0.11, 0.73, 0], [0, 0, -0.5], [1.2, 0.7, 0.6]),
+    P(['ball', 0.06], 'honey', [0, 0.71, 0]),
+  ] },
+  crayon: { main: 'yellow', name: 'Crayons', crate: '#ffe7a8', tall: 0.3, parts: () => [
+    P(['puck', 0.15, 0.15, 0.62, 0.04], 'yellow', [-0.1, 0.15, 0], [0, 0, Q]),
+    P(['cone', 0.15, 0.24], 'yellow', [0.33, 0.15, 0], [0, 0, -Q]),
+    P(['puck', 0.156, 0.156, 0.36, 0.02], 'white', [-0.12, 0.15, 0], [0, 0, Q]),
+    P(['puck', 0.162, 0.162, 0.04, 0.01], 'charcoal', [-0.26, 0.15, 0], [0, 0, Q]),
+    P(['puck', 0.162, 0.162, 0.04, 0.01], 'charcoal', [0.02, 0.15, 0], [0, 0, Q]),
+  ] },
+  rocket: { main: 'sky', name: 'Rockets', crate: '#c4d3ff', tall: 1.16, parts: () => [
+    P(['caps', 0.23, 0.38], 'sky', [0, 0.5, 0]),
+    P(['cone', 0.21, 0.32], 'red', [0, 1.0, 0]),
+    P(['puck', 0.14, 0.17, 0.12, 0.03], 'charcoal', [0, 0.07, 0]),
+    P(['puck', 0.235, 0.235, 0.06, 0.02], 'red', [0, 0.74, 0]),
+    P(['puck', 0.11, 0.11, 0.05, 0.02], 'white', [0, 0.56, 0.215], [Q, 0, 0]),
+    P(['puck', 0.075, 0.075, 0.06, 0.02], 'blue', [0, 0.56, 0.225], [Q, 0, 0]),
+    ...around(3, a => P(['box', 0.06, 0.34, 0.24, 0.03], 'red', [Math.cos(a) * 0.26, 0.2, Math.sin(a) * 0.26], [0, Q - a, 0])),
+  ] },
 };
 
-// How tall each kind stands, in voxels (stacks are built from these).
+// How tall each kind stands, in fifths of a cell (V in js/view.js): stacks are built from these.
 export function heightOf(kind) {
-  if (!KINDS[kind]._h) KINDS[kind]._h = Math.max(...KINDS[kind].make(0).map(v => v[1])) + 1;
-  return KINDS[kind]._h;
+  return KINDS[kind].tall * 5;
 }
 
-// A thing's voxels, centred on its cell: [x, y, z, colour name] with x and z from -2 to 2 (a 5 by 5
-// footprint whose middle is 0), turned a quarter at a time. Every thing of a kind wears its kind's
-// first look, so a kind is one shape and one colouring wherever it lies (the other looks are spares).
-export function thingVoxels(kind, look, turn) {
-  const vs = KINDS[kind].make(0);
-  let minX = 9, maxX = -9, minZ = 9, maxZ = -9;
-  for (const [x, , z] of vs) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
-  const cx = (minX + maxX) / 2, cz = (minZ + maxZ) / 2;
-  return vs.map(([x, y, z, c]) => {
-    let dx = x - cx, dz = z - cz;
-    for (let k = 0; k < turn; k++) [dx, dz] = [-dz, dx];
-    return [dx, y, dz, c];
-  });
+// The box a list of parts fills, turned `turn` radians about the up axis: { x0, x1, y0, y1, z0, z1 }.
+// Each part's own box is turned with it, so this is a little larger than the model where a part is
+// turned at a slant, never smaller.
+export function partsBox(parts, turn = 0) {
+  const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+  for (const { s, p, r = [0, 0, 0], k = [1, 1, 1] } of parts) {
+    const [kind, a, bb, c] = s;
+    let h = kind === 'box' ? [a / 2, bb / 2, c / 2] : kind === 'ball' ? [a, a, a] : kind === 'puck' ? [Math.max(a, bb), c / 2, Math.max(a, bb)]
+      : kind === 'ring' ? [a + bb, a + bb, bb] : kind === 'cone' ? [a, bb / 2, a] : kind === 'dome' ? [a, bb / 2, a] : [a, bb / 2 + a, a];
+    const mid = kind === 'dome' ? [0, bb / 2, 0] : [0, 0, 0];
+    h = h.map((x, i) => x * Math.abs(k[i]));
+    for (let n = 0; n < 8; n++) {
+      let v = [mid[0] * k[0] + (n & 1 ? h[0] : -h[0]), mid[1] * k[1] + (n & 2 ? h[1] : -h[1]), mid[2] * k[2] + (n & 4 ? h[2] : -h[2])];
+      v = rot(v, r);
+      v = [v[0] + p[0], v[1] + p[1], v[2] + p[2]];
+      const cy = Math.cos(turn), sy = Math.sin(turn);
+      v = [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
+      b.x0 = Math.min(b.x0, v[0]); b.x1 = Math.max(b.x1, v[0]);
+      b.y0 = Math.min(b.y0, v[1]); b.y1 = Math.max(b.y1, v[1]);
+      b.z0 = Math.min(b.z0, v[2]); b.z1 = Math.max(b.z1, v[2]);
+    }
+  }
+  return b;
+}
+// A point turned as three.js turns a part (Euler order XYZ: about z first, then y, then x).
+function rot([x, y, z], [ax, ay, az]) {
+  let c = Math.cos(az), s = Math.sin(az);
+  [x, y] = [x * c - y * s, x * s + y * c];
+  c = Math.cos(ay); s = Math.sin(ay);
+  [x, z] = [x * c + z * s, -x * s + z * c];
+  c = Math.cos(ax); s = Math.sin(ax);
+  [y, z] = [y * c - z * s, y * s + z * c];
+  return [x, y, z];
 }
 
-// The room's look, one per level's `room`: floor tiles, walls, and a piece of furniture in the
-// cells the level keeps clear (`keep`).
+// A thing's box at a turn (quarter turns, 0 to 3), on the floor of its cell.
+export const thingBox = (kind, turn = 0) => partsBox(KINDS[kind].parts(), turn * Q);
+
+// The room's look, one per level's `room`: floor tiles, walls and their trim, and a piece of
+// furniture in the cells the level keeps clear (`keep`).
 export const ROOMS = {
-  bedroom: { floor: ['#f3d9b8', '#ead0ad'], wall: '#fff1e2', trim: '#f2c4a8', furniture: 'bed' },
-  playroom: { floor: ['#d9f0ff', '#c9e6fb'], wall: '#fff6d6', trim: '#ffcf8a', furniture: 'chest' },
-  kitchen: { floor: ['#ffffff', '#e7e9f2'], wall: '#e8fbf3', trim: '#9fd8c4', furniture: 'counter' },
-  bathroom: { floor: ['#e3f4ff', '#cfe8fb'], wall: '#f4fbff', trim: '#9fd8ff', furniture: 'tub' },
-  study: { floor: ['#e6c9a3', '#dcbd95'], wall: '#f1ecff', trim: '#c7a6ff', furniture: 'desk' },
-  garage: { floor: ['#d7dbe4', '#cdd1db'], wall: '#eef0f5', trim: '#a7aec0', furniture: 'bench' },
-  laundry: { floor: ['#fdeef6', '#f6e0ec'], wall: '#f8fcff', trim: '#ffb3c7', furniture: 'washer' },
-  attic: { floor: ['#d8b48c', '#cda97f'], wall: '#f7e6d0', trim: '#c98a4b', furniture: 'trunk' },
-  studio: { floor: ['#fbf3e4', '#f1e6d1'], wall: '#fffaf2', trim: '#ff9a2e', furniture: 'easel' },
-  greenhouse: { floor: ['#d6efd0', '#c8e6c0'], wall: '#effcf0', trim: '#36c46f', furniture: 'planter' },
-  beach: { floor: ['#ffe8b8', '#f8dda6'], wall: '#e6f7ff', trim: '#1fc6bd', furniture: 'surf' },
-  treehouse: { floor: ['#c99c6c', '#bd8f60'], wall: '#f3e2c8', trim: '#2fa05a', furniture: 'ladder' },
+  bedroom: { floor: ['#f6d2a2', '#ecc28e'], wall: '#fff0d9', trim: '#ff9e8a', furniture: 'bed' },
+  playroom: { floor: ['#bfe6ff', '#a9dafb'], wall: '#fff3c4', trim: '#ffb347', furniture: 'chest' },
+  kitchen: { floor: ['#fffaf0', '#ffd6c2'], wall: '#dff7ec', trim: '#5cc9a7', furniture: 'counter' },
+  bathroom: { floor: ['#dff2ff', '#bfe3fb'], wall: '#f3fbff', trim: '#62b8f2', furniture: 'tub' },
+  study: { floor: ['#e8c193', '#dbb27f'], wall: '#efe6ff', trim: '#a982f0', furniture: 'desk' },
+  garage: { floor: ['#d9dde8', '#c9ceda'], wall: '#f0f2f7', trim: '#7f89a6', furniture: 'bench' },
+  laundry: { floor: ['#f3efff', '#e5ddfa'], wall: '#f3faff', trim: '#ff8fb2', furniture: 'washer' },
+  attic: { floor: ['#f0d3a8', '#e6c595'], wall: '#f9e4c6', trim: '#c27d45', furniture: 'trunk' },
+  studio: { floor: ['#fdf0dc', '#f4e0c2'], wall: '#fffaf0', trim: '#ff9324', furniture: 'easel' },
+  greenhouse: { floor: ['#d2f0c8', '#bfe6b3'], wall: '#eefcef', trim: '#3fb85f', furniture: 'planter' },
+  beach: { floor: ['#ffe7ae', '#f8d995'], wall: '#e2f6ff', trim: '#22c3b4', furniture: 'surf' },
+  treehouse: { floor: ['#ecc690', '#e0b87e'], wall: '#f6e2c2', trim: '#3f9f55', furniture: 'ladder' },
 };
 
-// Furniture, in voxels of the same size as the things', standing in a 6 by 6 cell (or two).
+// The room's piece of furniture as parts, in cells from the corner of the first cell the level keeps
+// clear (x and z from 0), within the cells it keeps.
 export function furniture(name, room) {
-  const o = [];
   const t = room.trim;
+  const legs = (x0, x1, z0, z1, h, c) => [x0, x1].flatMap(x => [z0, z1].map(z => P(['box', 0.09, h, 0.09, 0.03], c, [x, h / 2, z])));
   switch (name) {
-    case 'bed': box(o, 0, 11, 0, 2, 0, 5, '#a2683f'); box(o, 0, 11, 3, 3, 0, 5, '#ffffff'); box(o, 4, 11, 4, 4, 0, 5, t); box(o, 0, 2, 4, 4, 1, 4, '#ffffff'); box(o, 0, 0, 3, 7, 0, 5, '#a2683f'); break;
-    case 'chest': box(o, 0, 5, 0, 3, 0, 4, '#e8a948'); box(o, 0, 5, 4, 4, 0, 4, t); box(o, 2, 3, 2, 2, 5, 5, '#3a3e4b'); break;
-    case 'counter': box(o, 0, 17, 0, 4, 0, 4, '#ffffff'); box(o, 0, 17, 5, 5, 0, 5, t); for (let x = 1; x < 17; x += 6) box(o, x, x + 3, 2, 2, 5, 5, '#a7aec0'); break;
-    case 'tub': box(o, 0, 5, 0, 3, 0, 9, '#ffffff'); box(o, 1, 4, 3, 3, 1, 8, '#9fd8ff'); box(o, 2, 3, 4, 5, 0, 0, '#a7aec0'); break;
-    case 'desk': box(o, 0, 11, 4, 4, 0, 4, '#c98a4b'); box(o, 0, 0, 0, 3, 0, 4, '#a2683f'); box(o, 11, 11, 0, 3, 0, 4, '#a2683f'); box(o, 4, 6, 5, 7, 1, 1, '#3a3e4b'); break;
-    case 'bench': box(o, 0, 11, 3, 3, 0, 5, '#a2683f'); box(o, 0, 1, 0, 2, 0, 5, '#3a3e4b'); box(o, 10, 11, 0, 2, 0, 5, '#3a3e4b'); box(o, 3, 5, 4, 4, 1, 2, '#ff4b5c'); break;
-    case 'washer': box(o, 0, 5, 0, 5, 0, 5, '#ffffff'); box(o, 1, 4, 1, 4, 5, 5, '#a7aec0'); box(o, 2, 3, 2, 3, 5, 5, '#9fd8ff'); box(o, 6, 11, 0, 5, 0, 5, '#ffffff'); box(o, 7, 10, 1, 4, 5, 5, '#a7aec0'); break;
-    case 'trunk': box(o, 0, 5, 0, 3, 0, 4, '#7a4a2e'); box(o, 0, 5, 4, 4, 0, 4, '#a2683f'); box(o, 0, 5, 2, 2, 5, 5, '#e8a948'); break;
-    case 'easel': box(o, 1, 1, 0, 8, 2, 2, '#a2683f'); box(o, 4, 4, 0, 8, 2, 2, '#a2683f'); box(o, 0, 5, 3, 7, 3, 3, '#ffffff'); box(o, 1, 2, 4, 5, 4, 4, '#ff6fb3'); box(o, 3, 4, 5, 6, 4, 4, '#3f7cff'); break;
-    case 'planter': box(o, 0, 5, 0, 2, 0, 11, '#e0714a'); box(o, 0, 5, 3, 3, 0, 11, '#7a4a2e'); for (let z = 1; z < 11; z += 3) box(o, 2, 3, 4, 6, z, z + 1, '#36c46f'); break;
-    case 'surf': box(o, 2, 3, 0, 11, 0, 0, '#1fc6bd'); box(o, 2, 3, 2, 9, 1, 1, '#ffd23f'); box(o, 0, 5, 0, 0, 0, 5, '#ffe8b8'); break;
-    case 'ladder': box(o, 0, 0, 0, 11, 2, 2, '#a2683f'); box(o, 5, 5, 0, 11, 2, 2, '#a2683f'); for (let y = 1; y < 11; y += 3) box(o, 0, 5, y, y, 2, 2, '#c98a4b'); break;
+    case 'bed': return [
+      P(['box', 1.9, 0.3, 0.9, 0.08], 'brown', [1, 0.15, 0.5]),
+      P(['box', 1.82, 0.18, 0.84, 0.08], 'white', [1, 0.38, 0.5]),
+      P(['box', 1.12, 0.2, 0.88, 0.09], t, [1.4, 0.42, 0.5]),
+      P(['box', 0.16, 0.22, 0.9, 0.08], 'white', [0.86, 0.43, 0.5]),
+      P(['box', 0.4, 0.16, 0.66, 0.08], 'white', [0.32, 0.55, 0.5]),
+      P(['box', 0.14, 0.8, 0.92, 0.07], 'brown', [0.07, 0.4, 0.5]),
+      P(['ball', 0.07], 'honey', [0.07, 0.82, 0.08]), P(['ball', 0.07], 'honey', [0.07, 0.82, 0.92]),
+      P(['box', 0.1, 0.46, 0.92, 0.05], 'brown', [1.93, 0.23, 0.5]),
+    ];
+    case 'chest': return [
+      P(['box', 0.86, 0.5, 0.7, 0.07], 'honey', [0.5, 0.25, 0.45]),
+      P(['box', 0.9, 0.14, 0.74, 0.06], 'red', [0.5, 0.56, 0.45]),
+      P(['box', 0.14, 0.14, 0.04, 0.02], 'yellow', [0.5, 0.44, 0.81]),
+      P(['ball', 0.08], 'white', [0.24, 0.26, 0.8], null, [1, 1, 0.3]),
+      P(['ball', 0.06], t, [0.76, 0.22, 0.8], null, [1, 1, 0.3]),
+    ];
+    case 'counter': return [
+      P(['box', 2.9, 0.7, 0.82, 0.05], 'white', [1.5, 0.35, 0.45]),
+      P(['box', 2.98, 0.1, 0.92, 0.04], t, [1.5, 0.75, 0.48]),
+      ...[0, 1, 2, 3].flatMap(i => [
+        P(['box', 0.62, 0.5, 0.04, 0.03], 'cream', [0.42 + i * 0.72, 0.36, 0.87]),
+        P(['ball', 0.04], 'charcoal', [0.62 + i * 0.72, 0.46, 0.9]),
+      ]),
+      P(['ball', 0.16], 'red', [2.5, 0.94, 0.45], null, [1, 0.85, 1]),
+      P(['ball', 0.04], 'charcoal', [2.5, 1.09, 0.45]),
+      P(['caps', 0.035, 0.12], 'red', [2.68, 0.98, 0.45], [0, 0, -0.9]),
+    ];
+    case 'tub': return [
+      P(['box', 0.9, 0.52, 1.86, 0.2], 'white', [0.5, 0.31, 1]),
+      P(['box', 0.74, 0.06, 1.7, 0.03], 'sky', [0.5, 0.54, 1]),
+      P(['ball', 0.1], 'white', [0.4, 0.6, 0.6]), P(['ball', 0.08], 'white', [0.6, 0.6, 0.8]), P(['ball', 0.12], 'white', [0.45, 0.6, 1.4]),
+      ...legs(0.12, 0.88, 0.12, 1.88, 0.08, 'honey'),
+      P(['caps', 0.04, 0.24], 'grey', [0.5, 0.74, 0.2], [Q, 0, 0]),
+      P(['puck', 0.05, 0.05, 0.12, 0.02], 'grey', [0.5, 0.74, 0.1], [Q, 0, 0]),
+    ];
+    case 'desk': return [
+      P(['box', 1.9, 0.1, 0.84, 0.04], 'tan', [1, 0.74, 0.45]),
+      ...legs(0.1, 1.9, 0.1, 0.8, 0.7, 'brown'),
+      P(['box', 0.5, 0.26, 0.76, 0.05], 'tan', [1.6, 0.55, 0.45]),
+      P(['ball', 0.04], 'charcoal', [1.6, 0.55, 0.84]),
+      P(['puck', 0.12, 0.14, 0.05, 0.02], t, [0.3, 0.815, 0.35]),
+      P(['caps', 0.025, 0.3], t, [0.3, 0.98, 0.35], [0, 0, 0.3]),
+      P(['cone', 0.14, 0.18], 'yellow', [0.36, 1.16, 0.35], [0, 0, -0.6]),
+      P(['box', 0.56, 0.08, 0.56, 0.04], t, [0.5, 0.45, 1.45]),
+      P(['box', 0.56, 0.48, 0.08, 0.04], t, [0.5, 0.72, 1.72]),
+      ...legs(0.27, 0.73, 1.22, 1.68, 0.42, 'brown'),
+    ];
+    case 'bench': return [
+      P(['box', 1.9, 0.12, 0.86, 0.04], 'brown', [1, 0.66, 0.45]),
+      ...legs(0.1, 1.9, 0.1, 0.8, 0.62, 'charcoal'),
+      P(['box', 1.8, 0.06, 0.7, 0.03], 'tan', [1, 0.22, 0.45]),
+      P(['box', 0.5, 0.24, 0.3, 0.05], 'red', [0.5, 0.84, 0.45]),
+      P(['ring', 0.08, 0.02], 'charcoal', [0.5, 0.98, 0.45]),
+      P(['puck', 0.13, 0.13, 0.22, 0.03], 'blue', [1.45, 0.83, 0.4]),
+      P(['puck', 0.1, 0.1, 0.16, 0.03], 'yellow', [1.15, 0.3, 0.45]),
+    ];
+    case 'washer': return [
+      P(['box', 0.88, 0.88, 0.84, 0.1], 'white', [0.5, 0.44, 0.45]),
+      P(['puck', 0.27, 0.27, 0.06, 0.03], 'grey', [0.5, 0.4, 0.87], [Q, 0, 0]),
+      P(['puck', 0.2, 0.2, 0.07, 0.03], 'sky', [0.5, 0.4, 0.88], [Q, 0, 0]),
+      P(['box', 0.78, 0.13, 0.05, 0.02], t, [0.5, 0.79, 0.87]),
+      P(['ball', 0.04], 'yellow', [0.75, 0.79, 0.9]), P(['ball', 0.04], 'mint', [0.63, 0.79, 0.9]),
+      P(['puck', 0.34, 0.28, 0.42, 0.05], 'honey', [1.5, 0.21, 0.45]),
+      P(['ball', 0.16], 'rose', [1.42, 0.44, 0.4], null, [1.2, 0.6, 1]),
+      P(['ball', 0.14], 'mint', [1.6, 0.46, 0.52], null, [1.2, 0.6, 1]),
+      P(['ball', 0.12], 'sky', [1.5, 0.5, 0.32], null, [1.2, 0.6, 1]),
+    ];
+    case 'trunk': return [
+      P(['box', 0.88, 0.5, 0.7, 0.08], 'choc', [0.5, 0.25, 0.45]),
+      P(['box', 0.9, 0.2, 0.72, 0.1], 'brown', [0.5, 0.58, 0.45]),
+      P(['box', 0.08, 0.72, 0.74, 0.02], 'honey', [0.2, 0.36, 0.45]),
+      P(['box', 0.08, 0.72, 0.74, 0.02], 'honey', [0.8, 0.36, 0.45]),
+      P(['box', 0.12, 0.14, 0.04, 0.02], 'yellow', [0.5, 0.47, 0.82]),
+    ];
+    case 'easel': return [
+      P(['caps', 0.03, 1.1], 'brown', [0.3, 0.6, 0.48], [0.12, 0, 0.12]),
+      P(['caps', 0.03, 1.1], 'brown', [0.7, 0.6, 0.48], [0.12, 0, -0.12]),
+      P(['caps', 0.03, 1.1], 'brown', [0.5, 0.58, 0.2], [-0.25, 0, 0]),
+      P(['box', 0.74, 0.04, 0.12, 0.02], 'brown', [0.5, 0.64, 0.58]),
+      P(['box', 0.74, 0.56, 0.05, 0.02], 'white', [0.5, 0.95, 0.52], [-0.12, 0, 0]),
+      P(['ball', 0.1], 'sky', [0.36, 1.02, 0.56], null, [1.3, 1, 0.25]),
+      P(['ball', 0.09], 'pink', [0.6, 0.9, 0.56], null, [1.4, 1, 0.25]),
+      P(['ball', 0.07], 'yellow', [0.5, 1.12, 0.54], null, [1.3, 1, 0.25]),
+      P(['puck', 0.26, 0.24, 0.06, 0.02], 'red', [1.5, 0.5, 0.45]),
+      ...legs(1.35, 1.65, 0.3, 0.6, 0.47, 'brown'),
+      P(['puck', 0.08, 0.08, 0.12, 0.02], 'blue', [1.42, 0.59, 0.4]),
+      P(['puck', 0.07, 0.07, 0.1, 0.02], 'yellow', [1.6, 0.58, 0.52]),
+    ];
+    case 'planter': return [
+      P(['box', 0.86, 0.42, 1.86, 0.06], 'terracotta', [0.5, 0.21, 1]),
+      P(['box', 0.76, 0.05, 1.76, 0.02], 'choc', [0.5, 0.43, 1]),
+      ...[0.4, 1, 1.6].flatMap((z, i) => [
+        ...around(4, a => P(['ball', 0.2], i % 2 ? 'leaf' : 'green', [0.5 + Math.cos(a) * 0.1, 0.6, z + Math.sin(a) * 0.1], [0, Math.PI - a, 0.6], [0.4, 1, 0.55])),
+        P(['ball', 0.09], ['pink', 'yellow', 'red'][i], [0.5, 0.82, z]),
+        P(['ball', 0.04], 'yellow', [0.5, 0.86, z + 0.08]),
+      ]),
+    ];
+    case 'surf': return [
+      P(['caps', 0.2, 1.0], 'teal', [0.4, 0.72, 0.5], [0, 0, 0.22], [1, 1, 0.22]),
+      P(['box', 0.06, 1.0, 0.1, 0.02], 'yellow', [0.4, 0.72, 0.5], [0, 0, 0.22]),
+      P(['puck', 0.14, 0.11, 0.2, 0.03], 'yellow', [0.72, 0.1, 0.72]),
+      P(['ring', 0.12, 0.012], 'red', [0.72, 0.2, 0.72]),
+      P(['box', 0.28, 0.03, 0.4, 0.01], 'pink', [0.72, 0.015, 0.25]),
+    ];
+    case 'ladder': return [
+      ...[0.3, 0.7].map(z => P(['caps', 0.04, 1.36], 'brown', [0.28, 0.72, z], [0, 0, 0.22])),
+      ...[0.25, 0.55, 0.85, 1.15].map(y => P(['box', 0.06, 0.05, 0.4, 0.02], 'tan', [0.3 - (y - 0.72) * 0.22, y, 0.5])),
+      P(['box', 0.7, 0.5, 0.7, 0.06], 'tan', [1.5, 0.25, 0.45]),
+      P(['box', 0.72, 0.06, 0.72, 0.02], 'brown', [1.5, 0.36, 0.45]),
+      P(['box', 0.72, 0.06, 0.72, 0.02], 'brown', [1.5, 0.14, 0.45]),
+      P(['puck', 0.1, 0.12, 0.08, 0.03], 'charcoal', [1.5, 0.54, 0.45]),
+      P(['ball', 0.09], 'yellow', [1.5, 0.66, 0.45]),
+    ];
+    default: return [];
   }
-  // The boxes overlap (water in the tub, a pillow on the bed); the later one keeps the place.
-  return tidy(o);
 }

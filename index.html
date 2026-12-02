@@ -5,22 +5,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="build" content="dev">
-<meta name="theme-color" content="#a9d6ff">
+<meta name="theme-color" content="#7fcbff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Tiddier">
-<meta name="description" content="Tiddier: tidy a blocky room by tapping things into their cubbies. Twelve rooms, no ads.">
+<meta name="description" content="Tiddier: tidy a cartoon room by tapping things into their cubbies. Twelve rooms, no ads.">
 <title>Tiddier</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
+<!-- The sky's colour while the stylesheet loads; the stylesheet, after it, paints the full sky. -->
+<style>html,body{background:#7fcbff;color:#4a2c1d}</style>
+<link rel="preload" href="vendor/fonts/fredoka-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/game.css">
-<style>html,body{background:#a9d6ff;color:#1f2547}</style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 <link rel="modulepreload" href="js/logic.js">
 <link rel="modulepreload" href="js/levels.js">
 <link rel="modulepreload" href="js/models.js">
+<link rel="modulepreload" href="js/toon.js">
 <link rel="modulepreload" href="js/fx.js">
 <link rel="modulepreload" href="js/audio.js">
 </head>
@@ -49,10 +52,10 @@
   <section class="basket" id="basket" aria-label="Basket"></section>
 
   <nav class="tools" aria-label="Helpers">
-    <button class="tool" id="lamp" aria-label="Lamp: show a good pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span class="count" id="lamp-n"></span></button>
-    <button class="tool" id="undo" aria-label="Undo the last pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="count" id="undo-n"></span></button>
-    <button class="tool" id="tongs" aria-label="Tongs: pick one thing even from under others" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3l4 12M17 3l-4 12M11 15l-1 6M13 15l1 6"/><circle cx="12" cy="15" r="1.6"/></svg><span class="count" id="tongs-n"></span></button>
-    <button class="tool" id="slot" aria-label="Plus one: one more basket slot"><b aria-hidden="true">+1</b><span class="count" id="slot-n"></span></button>
+    <button class="tool" id="lamp" aria-label="Lamp: show a good pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg><span class="cap" aria-hidden="true">Lamp</span><span class="count" id="lamp-n"></span></button>
+    <button class="tool" id="undo" aria-label="Undo the last pick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span class="cap" aria-hidden="true">Undo</span><span class="count" id="undo-n"></span></button>
+    <button class="tool" id="tongs" aria-label="Tongs: pick one thing even from under others" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.2"/><path d="M10.6 6.3 7.2 18.6c-.3 1.2.3 2.1 1.5 2.1M13.4 6.3l3.4 12.3c.3 1.2-.3 2.1-1.5 2.1"/></svg><span class="cap" aria-hidden="true">Tongs</span><span class="count" id="tongs-n"></span></button>
+    <button class="tool" id="slot" aria-label="Plus one: one more basket slot"><b aria-hidden="true">+1</b><span class="cap" aria-hidden="true">Slot</span><span class="count" id="slot-n"></span></button>
   </nav>
 </div>
 

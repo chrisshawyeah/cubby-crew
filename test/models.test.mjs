@@ -1,49 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVELS } from '../js/levels.js';
-import { KINDS, ROOMS, furniture, thingVoxels } from '../js/models.js';
+import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox } from '../js/models.js';
 import { Fx } from '../js/fx.js';
 
-// Two cubes at one place draw over each other in two colours, so each place holds one cube.
-const doubled = vox => {
-  const seen = new Set(), twice = [];
-  for (const [x, y, z] of vox) {
-    const at = `${x},${y},${z}`;
-    if (seen.has(at)) twice.push(at);
-    seen.add(at);
-  }
-  return twice;
+// Every part is a shape the cartoon builder knows (js/toon.js), in a colour of the palette or a hex.
+const SHAPES = new Set(['box', 'ball', 'puck', 'ring', 'cone', 'dome', 'caps']);
+const known = (part, who) => {
+  assert.ok(SHAPES.has(part.s[0]), `${who}: a part of shape ${part.s[0]}`);
+  assert.ok(COLORS[part.c] || /^#[0-9a-f]{6}$/i.test(part.c), `${who}: a part in ${part.c}`);
+  assert.ok(part.s.slice(1).every(n => n === undefined || Number.isFinite(n)) && part.p.every(Number.isFinite), `${who}: a part with a size or place that is not a number`);
 };
 
-test('every thing has one cube to a place and keeps to 5 by 5 voxels of its cell, in every look and turn', () => {
+test('every thing keeps within its cell at every turn, stands on its floor, and is about as tall as it says', () => {
   for (const [kind, K] of Object.entries(KINDS)) {
-    for (const look of [0, 1, 2]) {
-      const vox = K.make(look);
-      assert.deepEqual(doubled(vox), [], `${kind}, look ${look}: doubled cubes`);
-      for (const axis of [0, 2]) {
-        const span = Math.max(...vox.map(v => v[axis])) - Math.min(...vox.map(v => v[axis])) + 1;
-        assert.ok(span <= 5, `${kind}, look ${look}: ${span} voxels along ${axis ? 'z' : 'x'}`);
-      }
-    }
+    for (const part of K.parts()) known(part, kind);
     for (let turn = 0; turn < 4; turn++) {
-      for (const [x, , z] of thingVoxels(kind, 0, turn)) {
-        assert.ok(Math.abs(x) <= 2 && Math.abs(z) <= 2, `${kind}, turn ${turn}: a cube at ${x}, ${z}`);
+      const b = thingBox(kind, turn);
+      // Half a cell each way, and a little for a part turned at a slant (its box is larger than it).
+      for (const [lo, hi, axis] of [[b.x0, b.x1, 'x'], [b.z0, b.z1, 'z']]) {
+        assert.ok(lo >= -0.53 && hi <= 0.53, `${kind}, turn ${turn}: from ${lo.toFixed(2)} to ${hi.toFixed(2)} along ${axis}`);
       }
+      assert.ok(b.y0 >= -0.02 && b.y0 <= 0.03, `${kind}: its lowest point at ${b.y0.toFixed(2)}, not on the floor`);
+      // What rests on it rests at its height: a model much shorter leaves things floating, much
+      // taller and they sink into it.
+      assert.ok(Math.abs(b.y1 - K.tall) <= 0.08, `${kind}: ${b.y1.toFixed(2)} tall, but stacks rest at ${K.tall}`);
     }
   }
 });
 
-test('every piece of furniture has one cube to a place and stands in the cells its rooms keep clear', () => {
+test('every piece of furniture stands in the cells its rooms keep clear', () => {
   for (const spec of LEVELS) {
     const room = ROOMS[spec.room];
-    const vox = furniture(room.furniture, room);
-    assert.deepEqual(doubled(vox), [], `${room.furniture}: doubled cubes`);
-    // Furniture is drawn 6 voxels to a cell from the first kept cell (js/render.js).
+    const parts = furniture(room.furniture, room);
+    assert.ok(parts.length, `${spec.name}: no ${room.furniture}`);
+    // Furniture is placed from the corner of the first kept cell (js/render.js).
     const [kx, kz] = spec.keep[0];
     const kept = new Set(spec.keep.map(([x, z]) => `${x},${z}`));
-    for (const [x, , z] of vox) {
-      const cell = `${kx + Math.floor(x / 6)},${kz + Math.floor(z / 6)}`;
-      assert.ok(kept.has(cell), `${spec.name}: ${room.furniture} has a cube in cell ${cell}`);
+    for (const part of parts) {
+      known(part, room.furniture);
+      const b = partsBox([part]);
+      for (const x of [b.x0 + 0.02, b.x1 - 0.02]) for (const z of [b.z0 + 0.02, b.z1 - 0.02]) {
+        const cell = `${kx + Math.floor(x)},${kz + Math.floor(z)}`;
+        assert.ok(kept.has(cell), `${spec.name}: ${room.furniture} has a ${part.s[0]} in cell ${cell}`);
+      }
     }
   }
 });
