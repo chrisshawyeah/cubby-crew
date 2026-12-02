@@ -4,12 +4,12 @@
 // has stopped the page's process in the background, the app loads it again and the page puts the
 // room back as it was, from what it saved when it was hidden.
 import { useEffect, useRef } from 'react';
-import { AppState, View } from 'react-native';
+import { AppState, Linking, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { WebView } from 'react-native-webview';
 
 const GAME = 'https://chrisshawyeah.github.io/cubby-crew/';
-const SKY = '#a9d6ff';
+const SKY = '#7fcbff';
 const RETRY_MS = 4000; // wait before loading the game again after a load failed
 
 export default function App() {
@@ -17,6 +17,13 @@ export default function App() {
   // Offline at launch, or the server failing: the page never arrives and nothing else would load it
   // again (the check on coming back needs the page), so try again until it does.
   const retry = () => setTimeout(() => web.current?.reload(), RETRY_MS);
+  // A page outside the game (the other games listed on the rooms page) opens in Safari: this window
+  // has no back button or swipe, so one opened in it would leave no way back to Tiddier.
+  const open = req => {
+    if (req.url.startsWith(GAME)) return true;
+    Linking.openURL(req.url);
+    return false;
+  };
   useEffect(() => {
     const sub = AppState.addEventListener('change', next => {
       if (next === 'active') web.current?.injectJavaScript('window.cubby && window.cubby.checkForUpdate(); true;');
@@ -32,6 +39,7 @@ export default function App() {
         onContentProcessDidTerminate={() => web.current?.reload()}
         onError={retry}
         onHttpError={retry}
+        onShouldStartLoadWithRequest={open}
         style={{ flex: 1, backgroundColor: SKY }}
         bounces={false}
         scrollEnabled={false}

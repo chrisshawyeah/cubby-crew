@@ -34,7 +34,8 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 50);
-    lights(this.scene);
+    // The sun stands at the upper left of the room's first turn, and turn() turns it with the camera.
+    this.sun = lights(this.scene);
     this.materials();
     this.world = new THREE.Group();
     this.scene.add(this.world);
@@ -260,7 +261,7 @@ export class Stage {
     }
   }
 
-  turn(dYaw) { this.yaw += dYaw; this.place(); }
+  turn(dYaw) { this.yaw += dYaw; this.sun.position.applyAxisAngle(UP, dYaw); this.place(); }
 
   // The thing under a point on the screen (client pixels). A tap takes the nearest thing the ray
   // meets; when that one has something on it (it cannot be taken), a free one further along the same
@@ -292,13 +293,22 @@ export class Stage {
 
   // A point on the screen where this thing shows and a tap takes it (its middle when that works,
   // else a point on the top or a side of the box its model fills), in client pixels. The point must
-  // have this thing in front: a plain tap there takes a free thing and the tongs take a covered one,
-  // and the lamp's rings land on the thing itself rather than on one in front of it.
+  // have this thing's own model in front: a plain tap there takes a free thing and the tongs take a
+  // covered one, and the lamp's rings land on the thing itself rather than on one in front of it or
+  // on the empty floor beside it (where a tap within TAP_SLOP would take it too). Its middle when no
+  // part of it shows.
   pointOf(id) {
-    const mid = this.screenOf(id);
-    if (this.thingAt(mid.x, mid.y, true) === id) return mid;
-    const t = this.level.things[id], b = this.runs[id].box, y0 = this.y[id] ?? 0;
     const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2();
+    // Whether this thing's model is the first one still in the room that the ray at p meets.
+    const shows = p => {
+      this.raycaster.setFromCamera(ndc.set(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1), this.camera);
+      const hit = this.raycaster.intersectObjects(this.fills, false).find(h => !this.gone[h.object.userData.ids[h.instanceId]]);
+      return hit?.object.userData.ids[hit.instanceId] === id;
+    };
+    const mid = this.screenOf(id);
+    if (shows(mid)) return mid;
+    const t = this.level.things[id], b = this.runs[id].box, y0 = this.y[id] ?? 0;
     const v = new THREE.Vector3();
     const lerp = (a, c, f) => a + (c - a) * f;
     // A thing under another often shows only its sides, so they are tried after the top.
@@ -307,7 +317,7 @@ export class Stage {
     for (const [fx, fy, fz] of spots) {
       v.set(this.cellX(t) + lerp(b.x0, b.x1, fx), y0 + lerp(b.y0, b.y1, fy), this.cellZ(t) + lerp(b.z0, b.z1, fz)).project(this.camera);
       const p = { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
-      if (this.thingAt(p.x, p.y, true) === id) return p;
+      if (shows(p)) return p;
     }
     // A round model can show where none of those points lands: then a grid of pixels over the box it
     // fills on the screen, the one nearest its middle first.
@@ -320,7 +330,7 @@ export class Stage {
     const grid = [];
     for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) grid.push({ x: x0 + (x1 - x0) * (i + 0.5) / 12, y: ya + (yb - ya) * (j + 0.5) / 12 });
     grid.sort((a, c) => Math.hypot(a.x - mid.x, a.y - mid.y) - Math.hypot(c.x - mid.x, c.y - mid.y));
-    for (const p of grid) if (this.thingAt(p.x, p.y, true) === id) return p;
+    for (const p of grid) if (shows(p)) return p;
     return mid;
   }
 

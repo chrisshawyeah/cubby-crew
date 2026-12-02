@@ -2,7 +2,17 @@
 // DOM here), so its own behaviour is checked in a browser; the sound it unlocks is checked here.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Sound } from '../js/audio.js';
+
+// The iPhone app shows its own colour behind the page while the page loads or reloads; the page's
+// sky colour, or the old blue flashes before the game.
+test('the iPhone app waits on the page\'s own sky colour', () => {
+  const read = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const sky = read('index.html').match(/<meta name="theme-color" content="(#[0-9a-f]+)">/i)[1];
+  assert.equal(read('ios-app/App.js').match(/const SKY = '(#[0-9a-f]+)'/i)[1], sky);
+  assert.equal(JSON.parse(read('ios-app/app.json')).expo.backgroundColor, sky);
+});
 
 // iOS leaves the sound 'interrupted' (not 'suspended') after a call, a lock or another app; a tap
 // has to bring it back from either, or the game stays silent for the rest of the visit.

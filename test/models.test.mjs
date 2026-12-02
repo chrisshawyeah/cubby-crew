@@ -1,8 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox } from '../js/models.js';
 import { Fx } from '../js/fx.js';
+
+// js/toon.js imports three.js by its bare name, as the page's import map gives it; here that name
+// points at the vendored copy, so the cartoon shapes are built and measured without a browser.
+register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
+const THREE = await import('three');
+const { build } = await import('../js/toon.js');
+
+// Every model and piece of furniture, by name, as its list of parts.
+const MODELS = [
+  ...Object.entries(KINDS).map(([kind, K]) => [kind, K.parts()]),
+  ...Object.values(ROOMS).map(room => [room.furniture, furniture(room.furniture, room)]),
+];
 
 // Every part is a shape the cartoon builder knows (js/toon.js), in a colour of the palette or a hex.
 const SHAPES = new Set(['box', 'ball', 'puck', 'ring', 'cone', 'dome', 'caps']);
@@ -40,12 +53,57 @@ test('every piece of furniture stands in the cells its rooms keep clear', () => 
     for (const part of parts) {
       known(part, room.furniture);
       const b = partsBox([part]);
-      for (const x of [b.x0 + 0.02, b.x1 - 0.02]) for (const z of [b.z0 + 0.02, b.z1 - 0.02]) {
-        const cell = `${kx + Math.floor(x)},${kz + Math.floor(z)}`;
+      // Every cell the part crosses, a hair in from its sides (one that only touches a cell's edge is
+      // not in it), the middle ones of a long part too.
+      const span = (lo, hi) => {
+        const a = Math.floor(Math.min(lo + 0.02, (lo + hi) / 2)), z = Math.floor(Math.max(hi - 0.02, (lo + hi) / 2));
+        return Array.from({ length: z - a + 1 }, (_, i) => a + i);
+      };
+      for (const x of span(b.x0, b.x1)) for (const z of span(b.z0, b.z1)) {
+        const cell = `${kx + x},${kz + z}`;
         assert.ok(kept.has(cell), `${spec.name}: ${room.furniture} has a ${part.s[0]} in cell ${cell}`);
       }
     }
   }
+});
+
+// A rounded box's faces are flat out to where its rounding starts, so the toon shading lies evenly
+// on a wall, a rug or a tub's water, and a thin wide panel is no pyramid. Boxes under a quarter of a
+// cell are a few pixels on a phone and keep one square a face.
+test('a rounded box keeps each face flat out to its rounding, a thin wide panel too', () => {
+  for (const [name, parts] of MODELS) {
+    for (const { s, c } of parts.filter(({ s }) => s[0] === 'box' && Math.max(s[1], s[2], s[3]) >= 0.25)) {
+      const g = build([{ s, c, p: [0, 0, 0] }]);
+      const P = g.attributes.position, N = g.attributes.normal;
+      const half = [s[1] / 2, s[2] / 2, s[3] / 2], r = s[4] ?? 0.06;
+      for (let ax = 0; ax < 3; ax++) for (const o of [0, 1, 2].filter(o => o !== ax)) {
+        let reach = 0;
+        for (let i = 0; i < P.count; i++) if (Math.abs(N.getComponent(i, ax)) > 0.9999) reach = Math.max(reach, Math.abs(P.getComponent(i, o)));
+        assert.ok(reach >= half[o] - r - 1e-6, `${name}: a ${s.slice(1, 4).join(' by ')} box faces flat along ${'xyz'[ax]} only to ${reach.toFixed(3)} of ${half[o].toFixed(3)} along ${'xyz'[o]}`);
+      }
+      g.dispose();
+    }
+  }
+});
+
+// Two parts of different colours with their flat tops in one plane (a drink in its mug, water in its
+// tub) flicker as the room turns: the depth buffer cannot tell which is in front.
+test('no two parts of different colours share a flat top where they overlap', () => {
+  for (const [name, parts] of MODELS) {
+    const tops = parts.filter(p => !p.r && (p.s[0] === 'box' || p.s[0] === 'puck')).map(p => ({ c: p.c, b: partsBox([p]) }));
+    for (const [i, A] of tops.entries()) for (const B of tops.slice(i + 1)) {
+      const over = A.b.x0 < B.b.x1 && B.b.x0 < A.b.x1 && A.b.z0 < B.b.z1 && B.b.z0 < A.b.z1;
+      assert.ok(A.c === B.c || !over || Math.abs(A.b.y1 - B.b.y1) > 1e-3, `${name}: a ${A.c} top and a ${B.c} top both at ${A.b.y1.toFixed(3)}`);
+    }
+  }
+});
+
+test('a doughnut\'s sprinkles lie flat on its icing, each turned its own way', () => {
+  const ways = KINDS.donut.parts().filter(p => p.s[0] === 'caps').map(p => new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(...p.r)));
+  assert.ok(ways.length > 2);
+  for (const w of ways) assert.ok(Math.abs(w.y) < 0.01, `a sprinkle stands ${w.y.toFixed(2)} up`);
+  const turns = new Set(ways.map(w => ((Math.atan2(w.z, w.x) + Math.PI) % Math.PI).toFixed(2)));
+  assert.equal(turns.size, ways.length, 'some sprinkles lie the same way');
 });
 
 // The flat layer the models' pictures fly on (js/fx.js), on a canvas that only notes what is drawn.

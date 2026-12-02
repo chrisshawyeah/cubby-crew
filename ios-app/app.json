@@ -6,7 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#a9d6ff",
+    "backgroundColor": "#7fcbff",
     "ios": {
       "bundleIdentifier": "com.everdonestudio.cubbycrew",
       "buildNumber": "1",

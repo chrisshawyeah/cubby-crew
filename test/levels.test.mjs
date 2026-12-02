@@ -36,24 +36,26 @@ test('within a level no two kinds share a main colour, so shape and colour both 
   }
 });
 
-// The room's canvas at the three sizes verify/config.ts checks, measured in a browser (1 December
-// 2026): a phone of 390 by 844, a laptop of 1280 by 800 and a short laptop of 1280 by 600.
-const STAGES = { phone: [390, 515], laptop: [520, 471], 'short-laptop': [520, 309] };
+// The room's canvas at the three sizes verify/config.ts checks, measured in a browser (2 December
+// 2026, with the cartoon look's taller bars): a phone of 390 by 844, a laptop of 1280 by 800 and a
+// short laptop of 1280 by 600.
+const STAGES = { phone: [390, 511], laptop: [520, 432], 'short-laptop': [520, 283] };
 
 // js/render.js imports three.js by its bare name, as the page's import map gives it; here that name
 // points at the vendored copy, so the room's own camera and taps can be checked without a browser.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
 const { Stage } = await import('../js/render.js');
+const { lights } = await import('../js/toon.js');
 
-// A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing
-// and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
+// A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing,
+// sun, materials and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
 function room(spec, [w, h]) {
   const s = Object.create(Stage.prototype);
   Object.assign(s, {
     canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: w, height: h }) }, w, h,
     camera: new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 50), raycaster: new THREE.Raycaster(),
-    world: new THREE.Group(), mat: new THREE.MeshBasicMaterial(),
+    world: new THREE.Group(), sun: lights(new THREE.Scene()),
     shadow: new THREE.Mesh(), yaw: Math.PI / 4, glowId: -1, glowUntil: 0, shakes: new Map(), time: 0,
   });
   const L = deal(spec);
@@ -114,11 +116,35 @@ test('straight after the room is built or turned, the camera aims at the middle 
   }
 });
 
-// The lamp rings a thing at pointOf(), and the journeys click there. The thing itself must be in
-// front at that point (a plain tap takes a free thing there, the tongs a covered one) whenever a
-// patch of it shows. What shows is read from the room itself, ray by ray over a grid of pixels
-// across the thing, not from pointOf's own samples or thingAt's rules for taps.
-test('the point found for a thing has it in front whenever a patch of it shows', () => {
+// The sun turns with the camera (js/toon.js), so whichever way the room is turned its near sides
+// are lit from the upper left of the view, never from behind. Its direction as the camera sees it
+// stays the same at every turn.
+test('the sun turns with the room, so the room is lit the same way at every turn', () => {
+  const s = room(LEVELS[0], STAGES.phone);
+  const seen = () => s.sun.position.clone().transformDirection(s.camera.matrixWorldInverse);
+  const first = seen();
+  for (const dYaw of [Math.PI / 2, 1.2, -2.5, Math.PI]) {
+    s.turn(dYaw);
+    const now = seen();
+    assert.ok(now.distanceTo(first) < 1e-6, `after turning ${dYaw}: the sun at (${now.x.toFixed(2)}, ${now.y.toFixed(2)}, ${now.z.toFixed(2)}) as the camera sees it, not (${first.x.toFixed(2)}, ${first.y.toFixed(2)}, ${first.z.toFixed(2)})`);
+  }
+});
+
+// The things, the floor and the walls are drawn in the room's own toon material (js/toon.js), the one
+// a stage makes for itself.
+test('the room is drawn in its own toon material', () => {
+  const s = room(LEVELS[0], STAGES.phone);
+  assert.ok(s.mat.isMeshToonMaterial, `the room's material is a ${s.mat.type}`);
+  assert.ok(s.mat.gradientMap && s.mat.vertexColors, 'the toon material has its steps and the models\' colours');
+  for (const f of s.fills) assert.equal(f.material, s.mat);
+});
+
+// The lamp rings a thing at pointOf(), and the journeys click there. The thing's own model must be in
+// front at that point (a plain tap takes a free thing there, the tongs a covered one), never the empty
+// floor beside it, whenever a patch of it shows. What shows is read from the room itself, ray by ray
+// over a grid of pixels across the thing that is finer than pointOf's own and falls between its
+// samples, not from pointOf's samples or thingAt's rules for taps.
+test('the point found for a thing has its model in front whenever a patch of it shows', () => {
   const [w, h] = STAGES.phone, v = new THREE.Vector3(), ndc = new THREE.Vector2();
   // The thing whose model is nearest along the ray at a pixel, or -1.
   const shown = (s, x, y) => {
@@ -133,10 +159,10 @@ test('the point found for a thing has it in front whenever a patch of it shows',
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
         const p = s.pointOf(t.id), at = shown(s, p.x, p.y);
-        // Its own model at its point, or nothing (a doughnut's hole) and a tap there takes it.
-        if (at === t.id || (at === -1 && s.thingAt(p.x, p.y, true) === t.id)) continue;
-        // A grid of 12 by 12 pixels over the box the thing fills on the screen; a patch of 3 by 3 of
-        // them all showing it is a part a finger could find.
+        if (at === t.id) continue;
+        // A grid of 16 by 16 pixels over the box the thing fills on the screen (pointOf tries 12 by 12,
+        // and no pixel of one is a pixel of the other); a patch of 4 by 4 of them all showing it, a
+        // quarter of the box each way, is a part a finger could find.
         const b = s.runs[t.id].box;
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (let n = 0; n < 8; n++) {
@@ -145,10 +171,10 @@ test('the point found for a thing has it in front whenever a patch of it shows',
           x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
         }
         const grid = [];
-        for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) grid[i * 12 + j] = shown(s, x0 + (x1 - x0) * (i + 0.5) / 12, y0 + (y1 - y0) * (j + 0.5) / 12) === t.id;
+        for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) grid[i * 16 + j] = shown(s, x0 + (x1 - x0) * (i + 0.5) / 16, y0 + (y1 - y0) * (j + 0.5) / 16) === t.id;
         let patch = false;
-        for (let i = 0; i < 10 && !patch; i++) for (let j = 0; j < 10 && !patch; j++) {
-          patch = [0, 1, 2].every(a => [0, 1, 2].every(c => grid[(i + a) * 12 + j + c]));
+        for (let i = 0; i < 13 && !patch; i++) for (let j = 0; j < 13 && !patch; j++) {
+          patch = [0, 1, 2, 3].every(a => [0, 1, 2, 3].every(c => grid[(i + a) * 16 + j + c]));
         }
         assert.ok(!patch, `${spec.name}, turn ${k}: a patch of the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows, but its point (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) shows ${at}`);
       }

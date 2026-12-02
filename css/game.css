@@ -182,7 +182,7 @@ body.tongs-on #room { cursor: crosshair; }
   display: grid; place-items: center; font-size: 14px; font-weight: 700; padding: 0 6px; border: 2.5px solid var(--ink);
 }
 .tool:disabled { opacity: 0.45; cursor: default; filter: saturate(0.3); }
-.tool[aria-pressed="true"] { background: #ffd23a; transform: translateY(3px); box-shadow: 0 1px 0 var(--ink), 0 0 0 6px rgba(255, 210, 58, 0.6); }
+#tongs[aria-pressed="true"] { background: #ffd23a; transform: translateY(3px); box-shadow: 0 1px 0 var(--ink), 0 0 0 6px rgba(255, 210, 58, 0.6); }
 .tool.lit { animation: lit 0.9s ease-in-out infinite; }
 @keyframes lit { 50% { box-shadow: var(--drop), 0 0 0 7px rgba(255, 210, 58, 0.85); transform: scale(1.06); } }
 
@@ -229,8 +229,9 @@ body.tongs-on #room { cursor: crosshair; }
 .grid .nm { font-size: 14px; }
 .grid .mark { font-size: 13px; color: var(--ink-soft); min-height: 18px; }
 .grid .mark .star .st { width: 17px; height: 17px; fill: #ffc21a; stroke: var(--ink); stroke-width: 1.6; vertical-align: -3px; }
-.grid button.now { background: #ffe066; }
 .grid button.done { background: #dff7d0; }
+/* After .done: the room being played shows as that, tidy or not. */
+.grid button.now { background: #ffe066; }
 .grid button:disabled { opacity: 0.5; cursor: default; box-shadow: none; border-style: dashed; }
 /* Chris's other games, one card each (MORE_GAMES in js/main.js), as on Blockers' level page */
 .rooms-page .more { margin-top: 18px; }
@@ -243,7 +244,7 @@ body.tongs-on #room { cursor: crosshair; }
 .rooms-page .game span { flex: 1; min-width: 0; }
 .rooms-page .game b { font-weight: 700; }
 .rooms-page .game svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
-.rooms-page .game:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.rooms-page .game:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 .rooms-page .game:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .foot { text-align: center; color: var(--ink-soft); font-weight: 600; font-size: 13px; margin-top: 16px; }
 
@@ -254,12 +255,26 @@ body.tongs-on #room { cursor: crosshair; }
   .shelf { gap: 10px; }
   .tools { gap: 18px; }
 }
+/* A phone, or any short window: thinner bars round the room, so its floor cells stay a fingertip
+   wide (MIN_TAP, js/view.js; test/levels.test.mjs checks it at the sizes verify uses). The block
+   below trims the shelf and helpers further on short windows. */
+@media (max-width: 699px), (max-height: 700px) {
+  .top { padding-top: 6px; }
+  .title { padding-top: 0; padding-bottom: 4px; }
+  .shelf { min-height: 114px; padding-top: 10px; }
+  .basket { margin-top: 4px; }
+  .tools { padding: 10px 10px 8px; }
+  .tool { height: 58px; }
+}
 /* Short windows: smaller cubbies and helpers so the room keeps its space. */
 @media (max-height: 700px) {
   .shelf { min-height: 100px; padding-top: 10px; }
   .crate { height: 82px; }
-  .crate img { width: 40px; height: 40px; }
+  /* Small enough that the count under a cubby leaves its dots in sight, and the name under the next
+     one its picture. */
+  .crate img { width: 32px; height: 32px; }
   .crate.next { height: 62px; }
+  .crate.next img { width: 24px; height: 24px; }
   .tools { padding: 10px 10px 8px; }
   .tool { height: 56px; }
   .tool svg { width: 24px; height: 24px; }
@@ -268,4 +283,6 @@ body.tongs-on #room { cursor: crosshair; }
 @media (prefers-reduced-motion: reduce) {
   .crate.enter, .crate.leave, .crate.bump, .basket.full, .card, .praise, .nametag, .tool.lit, .card .stars .st { animation: none; }
   .praise, .nametag { opacity: 0; }
+  /* The lit helper keeps the ring it pulses to. */
+  .tool.lit { box-shadow: var(--drop), 0 0 0 7px rgba(255, 210, 58, 0.85); }
 }

@@ -13,9 +13,10 @@ const sky = g.createLinearGradient(0, 0, 0, 512);
 sky.addColorStop(0, '#7fcbff'); sky.addColorStop(0.55, '#a8dcff'); sky.addColorStop(1, '#ffe6c2');
 g.fillStyle = sky; g.fillRect(0, 0, 512, 512);
 // the cubby: a yellow crate with the game's warm brown outline, a solid shadow under it and a darker lip
-const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-g.fillStyle = '#4a2c1d'; rr(70, 252, 372, 210, 48); g.fill();
-g.fillStyle = '#ffd23a'; rr(70, 236, 372, 210, 48); g.fill(); g.lineWidth = 12; g.strokeStyle = '#4a2c1d'; g.stroke();
+const rr = (x, y, w, h, r) => { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+g.lineWidth = 12; g.strokeStyle = '#4a2c1d';
+g.fillStyle = '#4a2c1d'; rr(70, 252, 372, 210, 48); g.fill(); g.stroke();
+g.fillStyle = '#ffd23a'; rr(70, 236, 372, 210, 48); g.fill(); g.stroke();
 g.fillStyle = 'rgba(74,44,29,0.16)'; rr(76, 400, 360, 40, 30); g.fill();
 // A renderer that cannot start (no WebGL), or a picture that fails to load (pictures() returns none
 // when its renderer fails), stops the page with the error in its title, so a capture waiting for
