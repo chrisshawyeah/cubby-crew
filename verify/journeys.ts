@@ -1,4 +1,4 @@
-// The main flow of Cubby Crew: tidy a room, run out of room and use the helpers, and come back to
+// The main flow of Tiddier: tidy a room, run out of room and use the helpers, and come back to
 // the rooms and a half-played room after a reload.
 // The room is a canvas. The journeys choose what to tap by a rule read from the board the game
 // exposes as window.cubby (and the rules module itself), then click the thing at a point where it

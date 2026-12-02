@@ -486,6 +486,19 @@ function lit(name) {
 
 // ---- all rooms -------------------------------------------------------------------------------
 
+// Chris's other games, a card each under the rooms ("More games"), the way Blockers lists them: one
+// line a game. They live on the same site, so a plain link opens one in place, the iPhone app's web
+// view too (the room being played is saved as the page goes, pagehide). Swallower joins the list
+// once it is live.
+const MORE_GAMES = [
+  { name: 'Blockers', line: 'pop the cube sculptures', href: 'https://chrisshawyeah.github.io/voxel-pop/' },
+];
+// Each card's spoken name is the words it shows.
+function renderMoreGames() {
+  $('more-games').innerHTML = MORE_GAMES.map(g => `<li><a class="game" href="${g.href}"><span><b>${g.name}</b> — ${g.line}</span>` +
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></li>').join('');
+}
+
 function openRooms() {
   closeCard();
   const grid = $('rooms-grid');
@@ -506,6 +519,7 @@ function openRooms() {
   }));
   $('rooms-sub').textContent = `${progress.cleared.length} of ${LEVELS.length} tidy · ${progress.clean.length} ${progress.clean.length === 1 ? 'star' : 'stars'}`;
   $('build').textContent = BUILD === 'dev' ? '' : `Build ${BUILD}.`;
+  renderMoreGames();
   $('rooms-page').hidden = false;
   $('app').inert = true;
   $('rooms-close').focus({ preventScroll: true });

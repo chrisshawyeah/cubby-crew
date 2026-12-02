@@ -4,7 +4,7 @@ const config: VerifyConfig = {
   mainPath: ["01-", "02-", "03-"],
   playbackRate: Number(process.env.PLAYBACK_RATE ?? 2),
   transitionHoldMs: 1000,
-  app: { name: "Cubby Crew", kind: "casual 3D room-tidying sorting puzzle game, twelve rooms, no ads" },
+  app: { name: "Tiddier", kind: "casual 3D room-tidying sorting puzzle game, twelve rooms, no ads" },
   viewport: { width: 1280, height: 800 },
   // The game is WebGL: without the graphics card a headless browser draws one frame every few seconds.
   // Metal exists only on a Mac; elsewhere the software renderer still gives the page a WebGL context.

@@ -1,6 +1,6 @@
 {
-  "name": "Cubby Crew",
-  "short_name": "Cubby Crew",
+  "name": "Tiddier",
+  "short_name": "Tiddier",
   "description": "Tidy a blocky room by tapping things into their cubbies.",
   "start_url": "./",
   "scope": "./",

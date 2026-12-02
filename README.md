@@ -1,9 +1,11 @@
-# Cubby Crew
+# Tiddier
 
 A tidying puzzle in blocky 3D. A little room floats on a pastel sky, its floor heaped with things
 made of cubes: books, socks, ducks, mugs, plants, toy cars and more. Put them all away.
 
-Play: https://chrisshawyeah.github.io/cubby-crew/
+Play: https://chrisshawyeah.github.io/cubby-crew/ (the address keeps its old name, Cubby Crew, so links
+and saved progress still work). The rooms page lists Chris's other games: Blockers, and Swallower
+once it is live (`MORE_GAMES` in `js/main.js`).
 
 ## How it plays
 

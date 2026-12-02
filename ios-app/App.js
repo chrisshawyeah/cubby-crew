@@ -1,4 +1,4 @@
-// Cubby Crew on the iPhone: the app is a full-screen window onto the game's web page, so every
+// Tiddier on the iPhone: the app is a full-screen window onto the game's web page, so every
 // change pushed to the game shows up with no new install. The page loads a new version only between
 // rooms (js/main.js, checkForUpdate); coming back to the front, the app asks it to check. When iOS
 // has stopped the page's process in the background, the app loads it again and the page puts the
