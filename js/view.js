@@ -31,13 +31,13 @@ export function reach(level) {
 // Half the width and half the height of the view, in world units, for a canvas of w by h pixels and
 // a floor of W by D cells. The room is framed as wide as its floor is at its widest turn (seen from
 // a corner), so it never changes size while it turns; the slab's lip may run a little past the edge.
-// It is framed as tall as its walls, or as its highest stack when that reaches higher (`top`, from
-// reach()), so a tall pile at the back never runs off the top on a wide, short screen.
-export function frame(w, h, [W, D], top = 0) {
+// It is framed as tall as `top`, the highest point it shows above the camera's aim (js/render.js
+// setLevel: its highest stack, from reach(), or the far corner of its walls where that is higher), so
+// neither a tall pile at the back nor the walls run off the top on a wide, short screen.
+export function frame(w, h, [W, D], top) {
   const diag = Math.hypot(W, D) + 0.3;
-  const tall = diag * Math.sin(PITCH) + WALL_H * Math.cos(PITCH) + 0.4;
   const aspect = w / h;
-  let halfW = diag / 2, halfH = Math.max(tall / 2, top + 0.1);
+  let halfW = diag / 2, halfH = top + 0.1;
   if (halfW / halfH > aspect) halfH = halfW / aspect; else halfW = halfH * aspect;
   return { halfW, halfH };
 }

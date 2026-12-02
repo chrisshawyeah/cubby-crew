@@ -13,6 +13,9 @@ export const OUTLINE = 0.028;    // its width, in world units (a floor cell is 1
 // face, and its outer squares are pulled onto the rounding, so the normals run smoothly round each
 // edge; the outline (the surface pushed out along them) then closes at the corners without gaps.
 export function rbox(w, h, d, r = 0.08, n = 6) {
+  // A flat middle and a rounding each side need at least four squares a face, and an even number so
+  // both sides of a face round alike.
+  n = Math.max(4, Math.ceil(n / 2) * 2);
   const g = new THREE.BoxGeometry(1, 1, 1, n, n, n);
   const half = [w / 2, h / 2, d / 2];
   r = Math.max(0.004, Math.min(r, ...half.map(x => x * 0.9)));

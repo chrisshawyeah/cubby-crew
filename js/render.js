@@ -299,17 +299,18 @@ export class Stage {
     return best;
   }
 
-  // The nearest thing still in the room whose middle (the middle quarter of its box each way, at half
-  // its height) the ray (the raycaster's) goes through nearer than `dist` along it, where the ray meets
-  // no model: through a doughnut's hole. -1 for none.
+  // The nearest doughnut still in the room whose hole the ray (the raycaster's) goes through nearer
+  // than `dist` along it, where the ray meets no model. Its hole is the middle of its honey ring (0.16
+  // up, 0.26 round with a tube of 0.16 on seven sides, js/models.js), 0.12 across from its middle.
+  // Only a doughnut has a hole: the empty corner of another thing's box (a sock's, above its foot) is
+  // not that thing. -1 for none.
   hollow(dist) {
     const { origin: o, direction: d } = this.raycaster.ray;
     let best = -1;
     for (const t of this.level.things) {
-      if (this.gone[t.id]) continue;
-      const b = this.runs[t.id].box, s = ((this.y[t.id] ?? 0) + (b.y0 + b.y1) / 2 - o.y) / d.y;
-      const x = o.x + s * d.x - this.cellX(t) - (b.x0 + b.x1) / 2, z = o.z + s * d.z - this.cellZ(t) - (b.z0 + b.z1) / 2;
-      if (s < dist && Math.abs(x) < (b.x1 - b.x0) / 8 && Math.abs(z) < (b.z1 - b.z0) / 8) { dist = s; best = t.id; }
+      if (this.gone[t.id] || t.kind !== 'donut') continue;
+      const s = ((this.y[t.id] ?? 0) + 0.16 - o.y) / d.y;
+      if (s < dist && Math.hypot(o.x + s * d.x - this.cellX(t), o.z + s * d.z - this.cellZ(t)) < 0.12) { dist = s; best = t.id; }
     }
     return best;
   }
@@ -328,7 +329,8 @@ export class Stage {
     const shows = p => {
       this.raycaster.setFromCamera(ndc.set(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1), this.camera);
       const hit = this.raycaster.intersectObjects(this.fills, false).find(h => !this.gone[h.object.userData.ids[h.instanceId]]);
-      return hit?.object.userData.ids[hit.instanceId] === id && this.hollow(hit.distance) < 0;
+      const ring = hit ? this.hollow(hit.distance) : -1;
+      return hit?.object.userData.ids[hit.instanceId] === id && (ring < 0 || ring === id);
     };
     const mid = this.screenOf(id);
     if (shows(mid)) return mid;
@@ -443,18 +445,23 @@ export function wallParts(along, room) {
   const len = along + 0.4, w = room.wall, trim = room.trim, band = shadeOf(room.wall, 0.93);
   return [
     { s: ['box', len, WALL_H, 0.16, 0.05], c: w, p: [0, WALL_H / 2, 0] },
-    { s: ['box', len, 0.46, 0.2, 0.05], c: band, p: [0, 0.27, 0] },
-    { s: ['box', len, 0.1, 0.24, 0.04], c: trim, p: [0, 0.05, 0] },
-    { s: ['box', len, 0.07, 0.22, 0.03], c: shadeOf(trim, 1.25), p: [0, 0.52, 0] },
-    { s: ['box', len, 0.08, 0.24, 0.04], c: trim, p: [0, WALL_H, 0] },
+    // The panelling and the rails run a hair past the plaster and past each other, so at the wall's
+    // open end no two of their end faces lie in one plane (they would flicker as the room turns).
+    { s: ['box', len + 0.01, 0.46, 0.2, 0.05], c: band, p: [0, 0.27, 0] },
+    { s: ['box', len + 0.02, 0.1, 0.24, 0.04], c: trim, p: [0, 0.05, 0] },
+    { s: ['box', len + 0.02, 0.07, 0.22, 0.03], c: shadeOf(trim, 1.25), p: [0, 0.52, 0] },
+    { s: ['box', len + 0.02, 0.08, 0.24, 0.04], c: trim, p: [0, WALL_H, 0] },
     { s: ['box', Math.min(1.3, along * 0.36), 0.74, 0.22, 0.06], c: 'white', p: [0.1, 0.98, 0] },
     { s: ['box', Math.min(1.1, along * 0.3), 0.58, 0.23, 0.03], c: '#a6e0ff', p: [0.1, 0.98, 0] },
     // A tree and a cloud outside, painted on the glass: thin, so they show in front of the glass (its
     // face at 0.115) yet stay behind the bars (theirs at 0.12), and within the glass, off the frame.
+    // The trunk is rounded like every outlined part (a sharp box's outline opens at its corners), and
+    // stands an outline's width above the glass's foot, so its outline stays off the frame below.
     { s: ['ball', 0.15], c: '#52c75e', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.88, 0.114], k: [1.3, 1.1, 0.036] },
-    { s: ['box', 0.05, 0.16, 0.004, 0], c: '#b06a3b', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.77, 0.1135] },
+    { s: ['box', 0.05, 0.13, 0.008, 0.004], c: '#b06a3b', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.785, 0.1155] },
     { s: ['ball', 0.09], c: '#ffffff', p: [0.1 - Math.min(1.1, along * 0.3) * 0.34, 1.12, 0.114], k: [1.6, 0.7, 0.06] },
-    { s: ['box', 0.05, 0.58, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
-    { s: ['box', Math.min(1.1, along * 0.3), 0.05, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
+    // The cross's bars run a little past the glass into the frame, so their ends share no plane with its edges.
+    { s: ['box', 0.05, 0.6, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
+    { s: ['box', Math.min(1.1, along * 0.3) + 0.02, 0.05, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
   ];
 }

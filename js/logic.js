@@ -354,16 +354,20 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
 function widenFor(st) { return widen({ ...st, level: { ...st.level, helpers: { ...st.level.helpers, slot: st.used.slot + 1 } } }); }
 function withTongs(st) { return { ...st, level: { ...st.level, helpers: { ...st.level.helpers, tongs: st.used.tongs + 1 } } }; }
 
+// Every mix of up to `tongs` tongs and `slot` +1s, the fewest helpers first (at the same count, +1s
+// before tongs): the order needs() and the lamp search them in.
+export function mixes(tongs, slot) {
+  const tries = [];
+  for (let t = 0; t <= tongs; t++) for (let s = 0; s <= slot; s++) tries.push([t, s]);
+  return tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
+}
+
 // The fewest helpers a level needs, by the planner: { tongs, slot, total, line, sure } or null when
 // it finds no win even with all the level gives. sure: every smaller number of helpers was searched
 // to the end with no win (false when a search gave up, so fewer might do).
 export function needs(level, limit = 200000) {
-  // Every mix of helpers the level gives, the fewest first (at the same count, +1s before tongs).
-  const tries = [];
-  for (let t = 0; t <= level.helpers.tongs; t++) for (let s = 0; s <= level.helpers.slot; s++) tries.push([t, s]);
-  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
   let sure = true;
-  for (const [t, s] of tries) {
+  for (const [t, s] of mixes(level.helpers.tongs, level.helpers.slot)) {
     const r = solve(start(level), { tongs: t, slot: s, limit });
     if (r.win) return { tongs: t, slot: s, total: t + s, line: r.line, sure };
     if (r.gaveUp) sure = false;
@@ -379,17 +383,15 @@ export function hint(st, limit = 30000) {
   // first pick before it tries the next pick, so it could light a pick whose line spends two or
   // three helpers while another pick still tidies the room with one, or with none.
   const tongs = helpersLeft(st, 'tongs'), slot = helpersLeft(st, 'slot');
-  const tries = [];
-  for (let t = 0; t <= tongs; t++) for (let s = 0; s <= slot; s++) tries.push([t, s]);
-  tries.sort((a, b) => a[0] + a[1] - b[0] - b[1] || a[0] - b[0]);
-  let r;
-  for (const [t, s] of tries) {
-    r = solve(st, { tongs: t, slot: s, limit });
+  // Every helper left is searched first: run to the end without a win, it proves the room lost from
+  // here (fewer helpers win nothing more), so there is no pick to light and no smaller mix to search.
+  const all = solve(st, { tongs, slot, limit });
+  if (!all.win && !all.gaveUp) return null;
+  for (const [t, s] of mixes(tongs, slot)) {
+    const r = t === tongs && s === slot ? all : solve(st, { tongs: t, slot: s, limit });
     if (r.win && r.line.length) return { ...r.line[0], sure: true };
   }
-  // The last search had every helper left: run to the end without a win, it proves the room lost
-  // from here, so there is no pick to light.
-  if (!r.gaveUp) return null;
+  if (!all.gaveUp) return null;
   const fr = freeThings(st);
   const fit = fr.find(id => fits(st, id));
   if (fit !== undefined) return { id: fit, sure: false };
