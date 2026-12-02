@@ -1,4 +1,4 @@
-/* Cubby Crew. Crumble Crew's pastel daylight and white glass; wooden-free cubbies in soft colours,
+/* Tiddier (Cubby Crew until 2026-12-02). Blockers' pastel daylight and white glass; wooden-free cubbies in soft colours,
    a woven basket under the thumb. */
 :root {
   --ink: #1f2547;
@@ -158,6 +158,19 @@ body.tongs-on #room { cursor: crosshair; }
 .grid button.now { outline: 3px solid var(--ink); }
 .grid button.done { background: rgba(255, 255, 255, 0.85); }
 .grid button:disabled { opacity: 0.45; cursor: default; }
+/* Chris's other games, one card each (MORE_GAMES in js/main.js), as on Blockers' level page */
+.rooms-page .more { margin-top: 16px; }
+.rooms-page .more h3 { margin: 0 0 6px; font-size: 15px; font-weight: 900; color: var(--ink-soft); }
+.rooms-page .more ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rooms-page .game {
+  display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 8px 14px; border-radius: 16px;
+  background: var(--glass); border: 1.5px solid var(--glass-edge); color: var(--ink); text-decoration: none; font-size: 16px; font-weight: 800;
+}
+.rooms-page .game span { flex: 1; min-width: 0; }
+.rooms-page .game b { font-weight: 900; }
+.rooms-page .game svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rooms-page .game:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.rooms-page .game:active { transform: translateY(2px); }
 .foot { text-align: center; color: var(--ink-soft); font-weight: 700; font-size: 13px; margin-top: 16px; }
 
 .buzz { position: fixed; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }

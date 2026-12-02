@@ -1,4 +1,4 @@
-// The rules of Cubby Crew, pure: no page, no 3D. The game (js/main.js), the tests (test/) and the
+// The rules of Tiddier, pure: no page, no 3D. The game (js/main.js), the tests (test/) and the
 // test players (tools/players.mjs) all play through these functions, so what they prove is what the
 // player gets.
 //

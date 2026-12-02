@@ -9,9 +9,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Cubby Crew">
-<meta name="description" content="Cubby Crew: tidy a blocky room by tapping things into their cubbies. Twelve rooms, no ads.">
-<title>Cubby Crew</title>
+<meta name="apple-mobile-web-app-title" content="Tiddier">
+<meta name="description" content="Tiddier: tidy a blocky room by tapping things into their cubbies. Twelve rooms, no ads.">
+<title>Tiddier</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -69,11 +69,12 @@
 <div class="veil rooms-page" id="rooms-page" hidden>
   <div class="page" role="dialog" aria-modal="true" aria-labelledby="rooms-title">
     <header class="page-top">
-      <h2 id="rooms-title">Cubby Crew</h2>
+      <h2 id="rooms-title">Tiddier</h2>
       <p id="rooms-sub"></p>
       <button class="nav close" id="rooms-close" aria-label="Back to the room"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
     <ol class="grid" id="rooms-grid"></ol>
+    <section class="more" aria-labelledby="more-title"><h3 id="more-title">More games</h3><ul id="more-games"></ul></section>
     <p class="foot">Rooms open one after another. A star: tidied with no helpers. <span id="build"></span></p>
   </div>
 </div>
