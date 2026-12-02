@@ -1,38 +1,151 @@
 <!doctype html>
-<!-- Draws the app icon from the game's own cartoon models: open it from a local server, then save the
-     canvas (tools/make-icons in the README: a headless browser screenshots #icon at 512 px). -->
+<!-- Draws the app icon as one cartoon scene, in the game's own look (js/toon.js: toon shading and the
+     warm brown outline; js/models.js: the teddy and the duck): an open crate with two cubbies seen from
+     above at a three-quarter turn, the teddy already put away in one and the duck diving into the
+     other. Open it from a local server, then save the canvas
+     (a headless browser screenshots #icon at 512 px once the title says 'ready'). -->
 <meta charset="utf-8">
-<style>html,body{margin:0;background:#fff}canvas{display:block}</style>
+<title>icon</title>
+<style>html,body{margin:0;background:#000}canvas{display:block}</style>
 <script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
 <canvas id="icon" width="512" height="512"></canvas>
-<canvas id="gl" width="8" height="8" style="display:none"></canvas>
+<canvas id="gl" width="1024" height="1024" style="display:none"></canvas>
 <script type="module">
-import { Stage } from '../js/render.js';
+import * as THREE from 'three';
+import { KINDS } from '../js/models.js';
+import { build, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE, INK } from '../js/toon.js';
+
+// A look can be tried from the address (?crate=%23ff73b2&yaw=0.5&pitch=0.62&fill=0.84, and the
+// duck's dx, dy, dz, dyaw, dpitch and ds) without editing the page; the defaults are the shipped icon.
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+const CRATE = q.get('crate') || '#ff6f91';           // a warm coral-pink: apart from the yellow duck, the brown teddy and the blue sky
+const YAW = num('yaw', 0.52), PITCH = num('pitch', 0.6), FILL = num('fill', 0.82);
+
+const shade = (hex, f) => '#' + new THREE.Color(hex).multiplyScalar(f).getHexString();
+
+// The crate, in floor cells: W wide, D deep, H tall, walls T thick, floor F thick. It is one solid
+// rounded box with its top cut open (the cut drawn by the fill, see `open` below), so its corners have
+// no seams; its inside is a second box turned inside out, a shade darker, so the cubbies read as deep;
+// a brown line runs round the opening like every edge in the game.
+const W = 2.5, D = 1.5, H = 0.72, T = 0.15, F = 0.12, RO = 0.14, RI = 0.1;
+const IN = shade(CRATE, 0.62);
+const hole = [W / 2 - T, D / 2 - T];
+
+const scene = new THREE.Scene();
+lights(scene);
+const mat = toonMaterial();
+// The icon is a picture a few centimetres across, so its outline is bolder than in the room.
+const ink = outlineMaterial(OUTLINE * 1.9);
+const add = (geo, at = [0, 0, 0], turn = [0, 0, 0], scale = 1, fill = mat) => {
+  const g = new THREE.Group();
+  const line = new THREE.Mesh(geo, ink);
+  line.renderOrder = 1;
+  g.add(new THREE.Mesh(geo, fill), line);
+  g.position.set(...at); g.rotation.set(...turn); g.scale.setScalar(scale);
+  scene.add(g);
+  return g;
+};
+// The outside, its top face cut away inside a rounded rectangle (the fill throws those pixels away).
+const open = toonMaterial();
+open.onBeforeCompile = sh => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLocal = position;');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
+    .replace('void main() {', `void main() {
+  vec2 qh = abs(vLocal.xz) - vec2(${hole[0].toFixed(4)}, ${hole[1].toFixed(4)}) + ${RI.toFixed(4)};
+  if (vLocal.y > ${(H - 0.03).toFixed(4)} && length(max(qh, 0.0)) + min(max(qh.x, qh.y), 0.0) - ${RI.toFixed(4)} < 0.0) discard;`);
+};
+open.customProgramCacheKey = () => 'crate-open';
+add(build([{ s: ['box', W, H, D, RO], c: CRATE, p: [0, H / 2, 0] }]), [0, 0, 0], [0, 0, 0], 1, open);
+// The inside: a box the size of the opening, from the floor up to the rim, turned inside out (its
+// faces and their light point inwards), with no outline of its own.
+const inner = build([{ s: ['box', W - 2 * T, H - F, D - 2 * T, RI], c: IN, p: [0, F + (H - F) / 2, 0] }]);
+{ const n = inner.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  const ix = inner.index; for (let i = 0; i < ix.count; i += 3) { const b = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, b); } }
+scene.add(new THREE.Mesh(inner, mat));
+// The brown line round the opening, flat on the rim.
+const rrect = (path, hw, hd, r) => { path.moveTo(-hw + r, -hd); path.lineTo(hw - r, -hd); path.quadraticCurveTo(hw, -hd, hw, -hd + r); path.lineTo(hw, hd - r); path.quadraticCurveTo(hw, hd, hw - r, hd); path.lineTo(-hw + r, hd); path.quadraticCurveTo(-hw, hd, -hw, hd - r); path.lineTo(-hw, -hd + r); path.quadraticCurveTo(-hw, -hd, -hw + r, -hd); return path; };
+const LIP = OUTLINE * 1.9;
+const ring = rrect(new THREE.Shape(), hole[0] + LIP, hole[1] + LIP, RI + LIP);
+ring.holes.push(rrect(new THREE.Path(), hole[0], hole[1], RI));
+const lip = new THREE.Mesh(new THREE.ShapeGeometry(ring, 6), new THREE.MeshBasicMaterial({ color: INK }));
+lip.rotation.x = -Math.PI / 2; lip.position.y = H + 0.002;
+scene.add(lip);
+// The divider between the two cubbies, and a handle slot on the front.
+const DIV = -0.2;
+add(build([{ s: ['box', 0.12, H - F - 0.04, D - 2 * T, 0.05], c: shade(CRATE, 0.85), p: [DIV, F + (H - F - 0.04) / 2, 0] }]));
+add(build([{ s: ['box', 0.62, 0.15, 0.04, 0.06], c: INK, p: [0, H * 0.64, D / 2 + 0.005] }]));
+
+// The teddy sits in the left-hand cubby, its head and arms over the rim, turned a little to the camera.
+add(build(KINDS.teddy.parts()), [-0.7, F - 0.02, 0], [0, 0.25, 0], 1.05);
+// The duck drops into the empty right-hand cubby, nose down, turned three-quarters to the camera.
+const duckAt = new THREE.Vector3(num('dx', 0.55), num('dy', 1.2), num('dz', 0.1));
+const duck = add(build(KINDS.duck.parts()), duckAt.toArray(), [0, num('dyaw', -0.45), num('dpitch', -0.35)], num('ds', 1.45));
+duck.rotation.order = 'YZX';
+// Its shadow on the empty cubby's floor, where it is about to land.
+const landing = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.75),
+  new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, opacity: 0.6, depthWrite: false }));
+landing.rotation.x = -Math.PI / 2; landing.position.set(duckAt.x, F + 0.005, duckAt.z - 0.05);
+scene.add(landing);
+// A soft warm shadow on the ground under the crate.
+const blob = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.45, D * 1.8),
+  new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, opacity: 0.8, depthWrite: false }));
+blob.rotation.x = -Math.PI / 2; blob.position.set(0.05, -0.02, 0.1);
+
+// A three-quarter view from above. The scene is drawn once without its shadow to find where it
+// really lands (its drawn pixels, outline and all), then framed so it fills FILL of the picture's
+// width or height, centred, with the shadow under it.
+const cam = new THREE.OrthographicCamera(-3, 3, 3, -3, -20, 20);
+cam.position.set(Math.sin(YAW) * Math.cos(PITCH) * 5, Math.sin(PITCH) * 5, Math.cos(YAW) * Math.cos(PITCH) * 5);
+cam.lookAt(0, 0.5, 0);
+cam.updateProjectionMatrix();
+
 const g = document.getElementById('icon').getContext('2d');
-const sky = g.createLinearGradient(0, 0, 0, 512);
-sky.addColorStop(0, '#7fcbff'); sky.addColorStop(0.55, '#a8dcff'); sky.addColorStop(1, '#ffe6c2');
-g.fillStyle = sky; g.fillRect(0, 0, 512, 512);
-// the cubby: a yellow crate with the game's warm brown outline, a solid shadow under it and a darker lip
-const rr = (x, y, w, h, r) => { r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-// The 12 px outline sits half outside the crate's edge, so the shadow is one filled shape grown by that half
-// (no stroke drawn over its fill), and the lip is clipped to the yellow face inside the outline, so its
-// bottom corners follow the face's own curve instead of a radius of its own that rr() would clamp.
-const LINE = 12, HALF = LINE / 2, X = 70, Y = 236, W = 372, H = 210, R = 48, DROP = 16;
-g.fillStyle = '#4a2c1d'; rr(X - HALF, Y + DROP - HALF, W + LINE, H + LINE, R + HALF); g.fill();
-g.lineWidth = LINE; g.strokeStyle = '#4a2c1d';
-g.fillStyle = '#ffd23a'; rr(X, Y, W, H, R); g.fill(); g.stroke();
-g.save(); rr(X + HALF, Y + HALF, W - LINE, H - LINE, R - HALF); g.clip();
-g.fillStyle = 'rgba(74,44,29,0.16)'; g.fillRect(X, 400, W, Y + H - 400); g.restore();
-// A renderer that cannot start (no WebGL), or a picture that fails to load (pictures() returns none
-// when its renderer fails), stops the page with the error in its title, so a capture waiting for
-// 'ready' fails at once instead of hanging.
-const draw = (src, x, y, s) => new Promise((res, rej) => { const im = new Image(); im.onload = () => { g.drawImage(im, x, y, s, s); res(); }; im.onerror = () => rej(new Error(`no picture: ${src}`)); im.src = src; });
 try {
-  const stage = new Stage(document.getElementById('gl'));
-  const pics = stage.pictures(['duck', 'book', 'ball'], 512);
-  await draw(pics.book, 78, 214, 180);
-  await draw(pics.ball, 262, 214, 170);
-  await draw(pics.duck, 140, 56, 236);
+  const glc = document.getElementById('gl');
+  const N = glc.width;
+  const r = new THREE.WebGLRenderer({ canvas: glc, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.outputColorSpace = THREE.SRGBColorSpace;
+  r.setClearColor(0x000000, 0);
+  r.render(scene, cam);
+  const probe = document.createElement('canvas'); probe.width = probe.height = N;
+  const pg = probe.getContext('2d', { willReadFrequently: true });
+  pg.drawImage(glc, 0, 0);
+  const px = pg.getImageData(0, 0, N, N).data;
+  let x0 = N, x1 = -1, y0 = N, y1 = -1;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (px[(y * N + x) * 4 + 3] > 24) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) throw new Error('the scene drew nothing');
+  // Pixels to the camera's own units (it spans -3..3 across N pixels, y running up).
+  const u = v => (v / N) * 6 - 3;
+  const L = u(x0), Rr = u(x1 + 1), Tp = -u(y0), Bt = -u(y1 + 1);
+  const half = Math.max(Rr - L, Tp - Bt) / 2 / FILL;
+  const cx = (L + Rr) / 2, cy = (Tp + Bt) / 2 - half * 0.07;
+  Object.assign(cam, { left: cx - half, right: cx + half, top: cy + half, bottom: cy - half });
+  cam.updateProjectionMatrix();
+  scene.add(blob);
+  r.render(scene, cam);
+  // The sky: one bright blue, lighter behind the crate so it stands out.
+  const sky = g.createRadialGradient(256, 220, 30, 256, 256, 380);
+  sky.addColorStop(0, '#8fd6ff'); sky.addColorStop(1, '#2f9bf0');
+  g.fillStyle = sky; g.fillRect(0, 0, 512, 512);
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  // Motion lines over the duck as it drops: three short strokes trailing up from its back, white
+  // with the game's brown edge.
+  {
+    const at = duckAt.clone().project(cam);
+    const sx = (at.x + 1) / 2 * 512, sy = (1 - at.y) / 2 * 512;
+    const k = 512 / (cam.right - cam.left);   // pixels per world unit
+    g.lineCap = 'round';
+    for (const [ox, len] of [[-0.42, 0.34], [-0.1, 0.46], [0.22, 0.32]]) {
+      const x = sx + ox * k * 1.1, y0 = sy - 0.7 * k, y1 = y0 - len * k;
+      for (const [w, c] of [[17, INK], [9, '#ffffff']]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(x, y0); g.lineTo(x + len * k * 0.12, y1); g.stroke(); }
+    }
+  }
+  g.drawImage(glc, 0, 0, 512, 512);
+  r.dispose();
 } catch (err) {
   document.title = `failed: ${err.message}`;
   throw err;
