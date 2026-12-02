@@ -95,8 +95,8 @@ export class Stage {
       tiles.push({ s: ['box', 0.94, 0.08, 0.94, 0], c: room.floor[(x + z) % 2], p: [x + 0.5 - W / 2, -0.04, z + 0.5 - D / 2] });
     }
     // A rounded rug in the middle of the floor, in two light tints of the room's trim.
-    tiles.push({ s: ['box', W * 0.62, 0.03, D * 0.62, 0.012], c: shadeOf(room.trim, 1.55), p: [0, 0.015, 0] });
-    tiles.push({ s: ['box', W * 0.5, 0.032, D * 0.5, 0.012], c: shadeOf(room.trim, 1.75), p: [0, 0.016, 0] });
+    tiles.push({ s: ['box', W * 0.62, 0.03, D * 0.62, 0.012], c: shadeOf(room.trim, 1.38), p: [0, 0.015, 0] });
+    tiles.push({ s: ['box', W * 0.5, 0.032, D * 0.5, 0.012], c: shadeOf(room.trim, 1.62), p: [0, 0.016, 0] });
     this.world.add(new THREE.Mesh(build(tiles), this.mat));
     // Four walls; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {

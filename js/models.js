@@ -59,12 +59,13 @@ export const KINDS = {
     // A red scarf round the neck and its knot, so a teddy reads as one from behind too.
     P(['ring', 0.21, 0.06], 'red', [0, 0.68, 0], [Q, 0, 0], [1, 1, 0.9]),
     P(['ball', 0.08], 'red', [0.12, 0.62, 0.2], null, [1, 1.2, 0.7]),
+    P(['ball', 0.08], 'cream', [0, 0.2, -0.3]),
   ] },
   ball: { main: 'orange', name: 'Balls', crate: '#ffd0a6', tall: 0.95, parts: () => [
     P(['ball', 0.47], 'orange', [0, 0.475, 0]),
-    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0]),
-    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0], [0, Q, 0]),
-    P(['ring', 0.468, 0.02], 'charcoal', [0, 0.475, 0], [Q, 0, 0]),
+    P(['ring', 0.469, 0.012], 'choc', [0, 0.475, 0]),
+    P(['ring', 0.469, 0.012], 'choc', [0, 0.475, 0], [0, Q, 0]),
+    P(['ring', 0.469, 0.012], 'choc', [0, 0.475, 0], [Q, 0, 0]),
   ] },
   duck: { main: 'yellow', name: 'Ducks', crate: '#ffe48a', tall: 0.8, parts: () => [
     P(['ball', 0.3], 'yellow', [-0.05, 0.27, 0], null, [1.35, 0.9, 1.05]),
@@ -128,11 +129,11 @@ export const KINDS = {
     ...around(5, (a, i) => P(['ball', 0.3], i % 2 ? 'leaf' : 'green', [Math.cos(a) * 0.14, 0.74, Math.sin(a) * 0.14], [0, Math.PI - a, 0.55], [0.4, 1, 0.55])),
     P(['ball', 0.3], 'green', [0, 0.82, 0], null, [0.4, 1, 0.5]),
   ] },
-  shoe: { main: 'navy', name: 'Shoes', crate: '#cfd6ff', tall: 0.64, parts: () => [
+  shoe: { main: 'purple', name: 'Shoes', crate: '#e3d4ff', tall: 0.64, parts: () => [
     P(['box', 0.92, 0.14, 0.42, 0.07], 'white', [0, 0.07, 0]),
-    P(['ball', 0.24], 'navy', [0.22, 0.2, 0], null, [1.15, 0.75, 0.85]),
-    P(['box', 0.55, 0.36, 0.4, 0.14], 'navy', [-0.12, 0.3, 0]),
-    P(['box', 0.36, 0.2, 0.4, 0.1], 'navy', [-0.24, 0.52, 0]),
+    P(['ball', 0.24], 'purple', [0.22, 0.2, 0], null, [1.15, 0.75, 0.85]),
+    P(['box', 0.55, 0.36, 0.4, 0.14], 'purple', [-0.12, 0.3, 0]),
+    P(['box', 0.36, 0.2, 0.4, 0.1], 'purple', [-0.24, 0.52, 0]),
     P(['ball', 0.12], 'charcoal', [-0.22, 0.61, 0], null, [1.3, 0.3, 1]),
     P(['box', 0.32, 0.06, 0.41, 0.03], 'white', [-0.1, 0.3, 0]),
     P(['box', 0.05, 0.03, 0.3, 0.015], 'white', [0.02, 0.48, 0]),
@@ -169,15 +170,15 @@ export const KINDS = {
     P(['ball', 0.06], 'honey', [0, 0.71, 0]),
   ] },
   crayon: { main: 'yellow', name: 'Crayons', crate: '#ffe7a8', tall: 0.3, parts: () => [
-    P(['puck', 0.15, 0.15, 0.62, 0.04], 'yellow', [-0.1, 0.15, 0], [0, 0, Q]),
-    P(['cone', 0.15, 0.24], 'yellow', [0.33, 0.15, 0], [0, 0, -Q]),
-    P(['puck', 0.156, 0.156, 0.36, 0.02], 'white', [-0.12, 0.15, 0], [0, 0, Q]),
-    P(['puck', 0.162, 0.162, 0.04, 0.01], 'charcoal', [-0.26, 0.15, 0], [0, 0, Q]),
+    P(['puck', 0.15, 0.15, 0.7, 0.04], 'yellow', [-0.12, 0.15, 0], [0, 0, Q]),
+    P(['cone', 0.15, 0.26], 'yellow', [0.36, 0.15, 0], [0, 0, -Q]),
+    P(['puck', 0.156, 0.156, 0.4, 0.02], 'white', [-0.14, 0.15, 0], [0, 0, Q]),
+    P(['puck', 0.162, 0.162, 0.04, 0.01], 'charcoal', [-0.3, 0.15, 0], [0, 0, Q]),
     P(['puck', 0.162, 0.162, 0.04, 0.01], 'charcoal', [0.02, 0.15, 0], [0, 0, Q]),
   ] },
-  rocket: { main: 'sky', name: 'Rockets', crate: '#c4d3ff', tall: 1.16, parts: () => [
+  rocket: { main: 'sky', name: 'Rockets', crate: '#c4d3ff', tall: 1.24, parts: () => [
     P(['caps', 0.23, 0.38], 'sky', [0, 0.5, 0]),
-    P(['cone', 0.21, 0.32], 'red', [0, 1.0, 0]),
+    P(['cone', 0.2, 0.4], 'red', [0, 1.04, 0]),
     P(['puck', 0.14, 0.17, 0.12, 0.03], 'charcoal', [0, 0.07, 0]),
     P(['puck', 0.235, 0.235, 0.06, 0.02], 'red', [0, 0.74, 0]),
     P(['puck', 0.11, 0.11, 0.05, 0.02], 'white', [0, 0.56, 0.215], [Q, 0, 0]),
@@ -238,7 +239,7 @@ export const ROOMS = {
   bathroom: { floor: ['#dff2ff', '#bfe3fb'], wall: '#f3fbff', trim: '#62b8f2', furniture: 'tub' },
   study: { floor: ['#e8c193', '#dbb27f'], wall: '#efe6ff', trim: '#a982f0', furniture: 'desk' },
   garage: { floor: ['#d9dde8', '#c9ceda'], wall: '#f0f2f7', trim: '#7f89a6', furniture: 'bench' },
-  laundry: { floor: ['#f3efff', '#e5ddfa'], wall: '#f3faff', trim: '#ff8fb2', furniture: 'washer' },
+  laundry: { floor: ['#e4d8ff', '#d6c7fb'], wall: '#f3faff', trim: '#ff8fb2', furniture: 'washer' },
   attic: { floor: ['#f0d3a8', '#e6c595'], wall: '#f9e4c6', trim: '#c27d45', furniture: 'trunk' },
   studio: { floor: ['#fdf0dc', '#f4e0c2'], wall: '#fffaf0', trim: '#ff9324', furniture: 'easel' },
   greenhouse: { floor: ['#d2f0c8', '#bfe6b3'], wall: '#eefcef', trim: '#3fb85f', furniture: 'planter' },

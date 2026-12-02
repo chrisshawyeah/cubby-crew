@@ -514,10 +514,10 @@ function lit(name) {
 
 // Chris's other games, a card each under the rooms ("More games"), the way Blockers lists them: one
 // line a game. They live on the same site, so a plain link opens one in place, the iPhone app's web
-// view too (the room being played is saved as the page goes, pagehide). Swallower joins the list
-// once it is live.
+// view too (the room being played is saved as the page goes, pagehide).
 const MORE_GAMES = [
   { name: 'Blockers', line: 'pop the cube sculptures', href: 'https://chrisshawyeah.github.io/voxel-pop/' },
+  { name: 'Swallower', line: 'steer a hungry hole and grow', href: 'https://chrisshawyeah.github.io/swallower/' },
 ];
 // Each card's spoken name is the words it shows.
 function renderMoreGames() {
