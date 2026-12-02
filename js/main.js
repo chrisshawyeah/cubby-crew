@@ -179,8 +179,18 @@ function drawBasket(st = game.st) {
   b.replaceChildren(...slots);
   b.classList.toggle('full', st.basket.length >= st.slots && mode === 'stuck');
   b.setAttribute('aria-label', `Basket, ${st.basket.length} of ${st.slots}`);
-  const w = Math.min(46, Math.floor((Math.min(window.innerWidth, 520) - 20 - 14 - (st.slots - 1) * 5) / st.slots));
+  // The basket's margins, padding and border (css/game.css .basket), then the gaps between its slots.
+  const w = Math.min(46, Math.floor((Math.min(window.innerWidth, 520) - 20 - 14 - 6 - (st.slots - 1) * 5) / st.slots));
   document.documentElement.style.setProperty('--slot', `${Math.max(36, w)}px`);
+  // A name tag still up goes with its thing: along as the basket closes up, out of sight while a cubby
+  // filling ahead of it is still being shown (the basket is drawn as that step left it), and away once
+  // a cubby has taken its thing.
+  document.querySelectorAll('.nametag').forEach(e => {
+    const id = Number(e.dataset.id), i = st.basket.indexOf(id);
+    if (!game.st.basket.includes(id)) return e.remove();
+    e.hidden = i < 0;
+    if (i >= 0) tagAt(e, slotRect(i));
+  });
 }
 
 function drawTools() {
@@ -240,15 +250,20 @@ function praise(p) {
   setTimeout(() => e.remove(), 1300);
 }
 
-// A little tag over a basket slot naming the cubby its thing waits for, for about a second.
-function nameTag(p, name) {
-  const e = el('div', 'nametag', name);
+// A little tag over a basket slot naming the cubby its thing (`id`) waits for, for about a second.
+// It goes with its thing each time the basket is drawn (drawBasket()).
+function nameTag(p, id) {
+  const e = el('div', 'nametag', KINDS[level.things[id].kind].name);
   e.setAttribute('aria-hidden', 'true');
-  // Kept on screen over an end slot (the widest name, Doughnuts, is about 90px wide as it pops).
-  e.style.left = `${Math.min(Math.max(p.x, 48), window.innerWidth - 48)}px`;
-  e.style.top = `${p.y}px`;
+  e.dataset.id = id;
+  tagAt(e, p);
   document.body.append(e);
   setTimeout(() => e.remove(), 1200);
+}
+// Kept on screen over an end slot (the widest name, Doughnuts, is about 90px wide as it pops).
+function tagAt(e, p) {
+  e.style.left = `${Math.min(Math.max(p.x, 48), window.innerWidth - 48)}px`;
+  e.style.top = `${p.y}px`;
 }
 
 function crateRect(spot) {
@@ -311,14 +326,20 @@ function show(events, before, from) {
     if (ev.t === 'cubby') {
       const kind = level.things[ev.id].kind, spot = ev.spot;
       fx.fly(imgs[kind], from.x, from.y, () => crateRect(spot), {
-        onEnd: () => { sound.tone(660 + 40 * Math.random(), 0.08, { type: 'triangle', vol: 0.14, slide: 1.4 }); const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot]; c?.classList.remove('bump'); void c?.offsetWidth; c?.classList.add('bump'); },
+        onEnd: () => {
+          sound.tone(660 + 40 * Math.random(), 0.08, { type: 'triangle', vol: 0.14, slide: 1.4 });
+          const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
+          c?.classList.remove('bump'); void c?.offsetWidth; c?.classList.add('bump');
+          // Bounced once: a cubby put back on the shelf by a later redraw would bounce again.
+          c?.addEventListener('animationend', () => c.classList.remove('bump'), { once: true });
+        },
       });
       fx.ring(from.x, from.y, '#ffffff', 6, 26, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'basket') {
       const kind = level.things[ev.id].kind, k = basketIndex++;
       // No tag once a cubby opened by a later pick has taken the thing out of the basket again.
-      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); if (game.st.basket.includes(ev.id)) nameTag(slotRect(k), KINDS[kind].name); } });
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); if (game.st.basket.includes(ev.id)) nameTag(slotRect(k), ev.id); } });
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
@@ -356,8 +377,6 @@ function show(events, before, from) {
         const at = pulls.map(id => slotRect(sat.indexOf(id)));
         const st = last ? game.st : { ...game.st, next: opened.q + 1, basket: left };
         drawShelf(false, { ...st, spots: st.spots.map((c, s) => (s === spot ? opened : c)) });
-        // The basket closes up: a name tag up would sit over another thing's slot, or an empty one.
-        document.querySelectorAll('.nametag').forEach(e => e.remove());
         drawBasket(st);
         pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
         if (last) redrawSoon(420);
@@ -480,6 +499,8 @@ function setTongs(on) {
   if (on && game.left('tongs') <= 0) return;
   tongsOn = on;
   document.body.classList.toggle('tongs-on', on);
+  // Taken up, the tongs the lamp lit are in hand: the light goes out, as +1's does once it is used.
+  if (on) lit();
   drawTools();
   // Put down unused (say, chosen on the Basket full card), the board may still be stuck: then the
   // card comes back, as it does after +1.

@@ -45,8 +45,8 @@ const STAGES = { phone: [390, 511], laptop: [520, 432], 'short-laptop': [520, 28
 // points at the vendored copy, so the room's own camera and taps can be checked without a browser.
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
-const { Stage } = await import('../js/render.js');
-const { lights } = await import('../js/toon.js');
+const { Stage, wallParts } = await import('../js/render.js');
+const { lights, OUTLINE } = await import('../js/toon.js');
 
 // A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing,
 // sun, materials and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
@@ -179,6 +179,99 @@ test('the point found for a thing has its model in front whenever a patch of it 
         assert.ok(!patch, `${spec.name}, turn ${k}: a patch of the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows, but its point (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) shows ${at}`);
       }
     }
+  }
+});
+
+// A doughnut is a ring, so a ray through its middle passes through its hole to whatever it rests on.
+// A tap there is still a tap on the doughnut, plain or with the tongs.
+test('a tap on the middle of a doughnut takes the doughnut, not the thing under it', () => {
+  let resting = 0;
+  for (const spec of LEVELS.filter(sp => sp.kinds.includes('donut'))) {
+    const s = room(spec, STAGES.phone);
+    for (let k = 0; k < 4; k++) {
+      s.turn(Math.PI / 2);
+      for (const t of s.level.things) {
+        if (t.kind !== 'donut' || !s.free[t.id]) continue;
+        if (s.level.under[t.id].length) resting++;
+        const p = s.screenOf(t.id);
+        assert.equal(s.thingAt(p.x, p.y), t.id, `${spec.name}, turn ${k}: a tap on the middle of doughnut ${t.id}`);
+        assert.equal(s.thingAt(p.x, p.y, true), t.id, `${spec.name}, turn ${k}: the tongs on the middle of doughnut ${t.id}`);
+      }
+    }
+  }
+  assert.ok(resting > 0, 'no doughnut rests on another thing, so nothing here was tried');
+});
+
+// The camera aims low in the room (LIFT), and the far corner of the walls stands higher than most
+// stacks, so on a wide screen the walls must be framed whole too: their capping rail and its outline.
+test('every room shows its walls whole, at every turn, at each size verify checks', () => {
+  const v = new THREE.Vector3(), box = new THREE.Box3();
+  for (const spec of LEVELS) {
+    for (const [id, size] of Object.entries(STAGES)) {
+      const s = room(spec, size);
+      for (let k = 0; k < 24; k++) {
+        s.turn(Math.PI / 12);
+        s.world.updateMatrixWorld(true);
+        let most = -Infinity;
+        for (const wall of s.walls.filter(g => g.visible)) {
+          box.setFromObject(wall).expandByScalar(OUTLINE);
+          for (let n = 0; n < 8; n++) most = Math.max(most, v.set(n & 1 ? box.max.x : box.min.x, n & 2 ? box.max.y : box.min.y, n & 4 ? box.max.z : box.min.z).project(s.camera).y);
+        }
+        assert.ok(most <= 1, `${spec.name} on the ${id}, turn ${k}: the top of a wall at ${most.toFixed(3)}, past the view's top`);
+      }
+    }
+  }
+});
+
+// A thing on the floor stands at y = 0 (sync()), so the floor's top, its rug's included, may rise only
+// a hair above that, or the bottom of every thing on the rug is sunk in it; the soft shadows under
+// the things lie just above the floor.
+test('the rug lies flat on the floor, so things stand on it rather than in it', () => {
+  const s = room(LEVELS[0], STAGES.phone);
+  const top = s.world.children.find(o => o.isMesh && !o.isInstancedMesh).geometry.boundingBox.max.y;
+  assert.ok(top <= 0.01, `the floor's top, rug and all, is at ${top.toFixed(3)}`);
+  const m = new THREE.Matrix4(), p = new THREE.Vector3();
+  for (const t of s.level.things.filter(t => s.y[t.id] === 0)) {
+    p.setFromMatrixPosition((s.blobs.getMatrixAt(t.id, m), m));
+    assert.ok(p.y > top && p.y <= top + 0.01, `the shadow under ${t.kind} ${t.id} is at ${p.y.toFixed(3)}, the floor's top at ${top.toFixed(3)}`);
+  }
+});
+
+// The tree and the cloud in the window are outside, painted on its glass: they lie on the glass, in
+// front of it so they show, but behind the window's bars and never over its frame.
+test('the tree and the cloud in the window stay on its glass, behind its bars', () => {
+  for (const along of new Set(LEVELS.flatMap(spec => spec.grid))) {
+    const parts = wallParts(along, ROOMS.bedroom);
+    const glass = partsBox(parts.filter(p => p.c === '#a6e0ff'));
+    const bars = parts.filter(p => p.c === 'white').slice(1).map(p => partsBox([p]));
+    for (const p of parts.filter(p => ['#52c75e', '#b06a3b', '#ffffff'].includes(p.c))) {
+      const b = partsBox([p]), at = `${p.c} at a wall ${along} long`;
+      assert.ok(b.x0 >= glass.x0 - 1e-9 && b.x1 <= glass.x1 + 1e-9 && b.y0 >= glass.y0 - 1e-9 && b.y1 <= glass.y1 + 1e-9, `${at}: past the glass, over the frame`);
+      assert.ok(b.z1 > glass.z1, `${at}: behind the glass`);
+      for (const bar of bars) assert.ok(b.z1 < bar.z1, `${at}: its front ${b.z1.toFixed(3)} is in front of a bar's ${bar.z1.toFixed(3)}`);
+    }
+  }
+});
+
+// With reduced motion asked for, the rest of the game keeps still (js/fx.js, sync()); so does the
+// lamp's glow (a steady light, without its pulse or bob) and a refused tap (no shake).
+test('with reduced motion on, the lamp\'s glow holds still and a refused tap does not shake the thing', () => {
+  const was = globalThis.window;
+  globalThis.window = { matchMedia: q => ({ matches: q.includes('reduce') }) };
+  try {
+    const s = room(LEVELS[0], STAGES.phone);
+    const t = s.level.things[0], [mesh, i] = s.slot[t.id], m = new THREE.Matrix4(), c = new THREE.Color();
+    const look = () => { s.writeThings(); mesh.getMatrixAt(i, m); mesh.getColorAt(i, c); return m.elements.map(x => x.toFixed(6)).join() + c.getHexString(); };
+    const plain = look();
+    s.glow(t.id);
+    const seen = new Set();
+    for (const time of [0.05, 0.1, 0.17, 0.25, 0.4]) { s.time = time; seen.add(look()); }
+    assert.equal(seen.size, 1, 'the glowing thing changes its size or its light as time goes on');
+    assert.ok(!seen.has(plain), 'the lamp no longer lights the thing');
+    s.shake(t.id);
+    assert.equal(s.shakes.size, 0, 'a refused tap shakes the thing');
+  } finally {
+    if (was === undefined) delete globalThis.window; else globalThis.window = was;
   }
 });
 

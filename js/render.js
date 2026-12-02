@@ -95,9 +95,10 @@ export class Stage {
     for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
       tiles.push({ s: ['box', 0.94, 0.08, 0.94, 0], c: room.floor[(x + z) % 2], p: [x + 0.5 - W / 2, -0.04, z + 0.5 - D / 2] });
     }
-    // A rounded rug in the middle of the floor, in two light tints of the room's trim.
-    tiles.push({ s: ['box', W * 0.62, 0.03, D * 0.62, 0.012], c: shadeOf(room.trim, 1.38), p: [0, 0.015, 0] });
-    tiles.push({ s: ['box', W * 0.5, 0.032, D * 0.5, 0.012], c: shadeOf(room.trim, 1.62), p: [0, 0.016, 0] });
+    // A rounded rug in the middle of the floor, in two light tints of the room's trim. It lies all but
+    // flush with the tiles (its top a hair above them), as the things on it stand where the floor is.
+    tiles.push({ s: ['box', W * 0.62, 0.03, D * 0.62, 0.012], c: shadeOf(room.trim, 1.38), p: [0, -0.012, 0] });
+    tiles.push({ s: ['box', W * 0.5, 0.032, D * 0.5, 0.012], c: shadeOf(room.trim, 1.62), p: [0, -0.011, 0] });
     this.world.add(new THREE.Mesh(build(tiles), this.mat));
     // Four walls; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {
@@ -151,7 +152,10 @@ export class Stage {
     this.gone = level.things.map(() => false);
     this.shadow.scale.set((W + D) * 1.05, (W + D) * 1.05, 1);
     this.shadow.position.y = -1.4;
-    this.top = reach(level);
+    // Framed as high as the highest stack, or as the far corner of the walls where that shows higher:
+    // the top of their capping rail (0.04 above WALL_H), its outer side 0.22 out from the floor's
+    // edge (the wall's 0.1 gap and half the rail's depth), and the outline round it.
+    this.top = Math.max(reach(level), Math.hypot(W / 2 + 0.22 + OUTLINE, D / 2 + 0.22 + OUTLINE) * Math.sin(PITCH) + (WALL_H + 0.04 + OUTLINE - LIFT) * Math.cos(PITCH));
     this.sync(st, false);
     this.fit();
   }
@@ -188,7 +192,7 @@ export class Stage {
   glow(id, seconds = 4) { this.glowId = id; this.glowUntil = this.time + seconds; this.dirty = true; }
   // The lamp's glow goes out now.
   clearGlow() { this.glowId = -1; this.glowUntil = 0; this.dirty = true; }
-  shake(id) { this.shakes.set(id, this.time); }
+  shake(id) { if (!calm()) this.shakes.set(id, this.time); }
 
   writeThings() {
     for (const t of this.level.things) {
@@ -196,7 +200,9 @@ export class Stage {
       if (this.gone[t.id]) { m.setMatrixAt(i, ZERO); this.blobs.setMatrixAt(t.id, ZERO); continue; }
       const free = this.free[t.id];
       const glowing = t.id === this.glowId && this.time < this.glowUntil;
-      const g = glowing ? 0.3 + 0.25 * Math.sin(this.time * 9) : 0;
+      // With reduced motion asked for, the glow is a steady light, without its pulse and bob.
+      const still = glowing && calm();
+      const g = glowing ? (still ? 0.45 : 0.3 + 0.25 * Math.sin(this.time * 9)) : 0;
       let dx = 0;
       const sh = this.shakes.get(t.id);
       if (sh !== undefined) {
@@ -205,7 +211,7 @@ export class Stage {
       }
       const cx = this.cellX(t) + dx, cz = this.cellZ(t), cy = this.y[t.id] ?? 0;
       // A glowing thing bobs a little bigger in time with its light.
-      const grow = glowing ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(this.time * 9)) : 1;
+      const grow = glowing && !still ? 1 + 0.06 * (0.5 + 0.5 * Math.sin(this.time * 9)) : 1;
       tmpM.compose(tmpP.set(cx, cy, cz), tmpQ.setFromAxisAngle(UP, t.turn * Q), tmpS.set(grow, grow, grow));
       m.setMatrixAt(i, tmpM);
       tmpC.copy(white);
@@ -214,7 +220,7 @@ export class Stage {
       m.setColorAt(i, tmpC);
       // A soft shadow on the floor under a thing that stands on it.
       const b = this.runs[t.id].box;
-      if (cy < 0.01) this.blobs.setMatrixAt(t.id, tmpM.makeScale((b.x1 - b.x0) * 1.35 + 0.1, 1, (b.z1 - b.z0) * 1.35 + 0.1).setPosition(cx, 0.036, cz));
+      if (cy < 0.01) this.blobs.setMatrixAt(t.id, tmpM.makeScale((b.x1 - b.x0) * 1.35 + 0.1, 1, (b.z1 - b.z0) * 1.35 + 0.1).setPosition(cx, 0.008, cz));
       else this.blobs.setMatrixAt(t.id, ZERO);
     }
     for (const m of this.fills) {
@@ -273,7 +279,9 @@ export class Stage {
     const ndc = new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hits = this.raycaster.intersectObjects(this.fills, false);
-    let first = -1;
+    // A ray through the middle of a thing that meets nothing there (a doughnut's hole) is on that thing.
+    let first = this.hollow(hits.find(h => !this.gone[h.object.userData.ids[h.instanceId]])?.distance ?? Infinity);
+    if (first >= 0 && (any || this.free[first])) return first;
     for (const h of hits) {
       const id = h.object.userData.ids[h.instanceId];
       if (this.gone[id]) continue;
@@ -291,6 +299,21 @@ export class Stage {
     return best;
   }
 
+  // The nearest thing still in the room whose middle (the middle quarter of its box each way, at half
+  // its height) the ray (the raycaster's) goes through nearer than `dist` along it, where the ray meets
+  // no model: through a doughnut's hole. -1 for none.
+  hollow(dist) {
+    const { origin: o, direction: d } = this.raycaster.ray;
+    let best = -1;
+    for (const t of this.level.things) {
+      if (this.gone[t.id]) continue;
+      const b = this.runs[t.id].box, s = ((this.y[t.id] ?? 0) + (b.y0 + b.y1) / 2 - o.y) / d.y;
+      const x = o.x + s * d.x - this.cellX(t) - (b.x0 + b.x1) / 2, z = o.z + s * d.z - this.cellZ(t) - (b.z0 + b.z1) / 2;
+      if (s < dist && Math.abs(x) < (b.x1 - b.x0) / 8 && Math.abs(z) < (b.z1 - b.z0) / 8) { dist = s; best = t.id; }
+    }
+    return best;
+  }
+
   // A point on the screen where this thing shows and a tap takes it (its middle when that works,
   // else a point on the top or a side of the box its model fills), in client pixels. The point must
   // have this thing's own model in front: a plain tap there takes a free thing and the tongs take a
@@ -300,11 +323,12 @@ export class Stage {
   pointOf(id) {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2();
-    // Whether this thing's model is the first one still in the room that the ray at p meets.
+    // Whether this thing's model is the first one still in the room that the ray at p meets, and not
+    // seen through the hole of one in front of it (a tap there takes that one, hollow()).
     const shows = p => {
       this.raycaster.setFromCamera(ndc.set(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1), this.camera);
       const hit = this.raycaster.intersectObjects(this.fills, false).find(h => !this.gone[h.object.userData.ids[h.instanceId]]);
-      return hit?.object.userData.ids[hit.instanceId] === id;
+      return hit?.object.userData.ids[hit.instanceId] === id && this.hollow(hit.distance) < 0;
     };
     const mid = this.screenOf(id);
     if (shows(mid)) return mid;
@@ -415,7 +439,7 @@ function shadeOf(hex, f) {
 // A wall, along x and facing +z, `along` cells long (and a little longer, to close the corner): a
 // plaster panel, a band of panelling below, a skirting board, a capping rail and a window with its
 // frame and cross, all rounded and outlined.
-function wallParts(along, room) {
+export function wallParts(along, room) {
   const len = along + 0.4, w = room.wall, trim = room.trim, band = shadeOf(room.wall, 0.93);
   return [
     { s: ['box', len, WALL_H, 0.16, 0.05], c: w, p: [0, WALL_H / 2, 0] },
@@ -425,10 +449,11 @@ function wallParts(along, room) {
     { s: ['box', len, 0.08, 0.24, 0.04], c: trim, p: [0, WALL_H, 0] },
     { s: ['box', Math.min(1.3, along * 0.36), 0.74, 0.22, 0.06], c: 'white', p: [0.1, 0.98, 0] },
     { s: ['box', Math.min(1.1, along * 0.3), 0.58, 0.23, 0.03], c: '#a6e0ff', p: [0.1, 0.98, 0] },
-    // A tree and a cloud outside, painted on the glass.
-    { s: ['ball', 0.15], c: '#52c75e', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.88, 0.11], k: [1.3, 1.1, 0.3] },
-    { s: ['box', 0.05, 0.16, 0.04, 0.02], c: '#b06a3b', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.76, 0.115] },
-    { s: ['ball', 0.09], c: '#ffffff', p: [0.1 - along * 0.08, 1.12, 0.12], k: [1.6, 0.7, 0.3] },
+    // A tree and a cloud outside, painted on the glass: thin, so they show in front of the glass (its
+    // face at 0.115) yet stay behind the bars (theirs at 0.12), and within the glass, off the frame.
+    { s: ['ball', 0.15], c: '#52c75e', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.88, 0.114], k: [1.3, 1.1, 0.036] },
+    { s: ['box', 0.05, 0.16, 0.004, 0], c: '#b06a3b', p: [0.1 + Math.min(1.1, along * 0.3) * 0.24, 0.77, 0.1135] },
+    { s: ['ball', 0.09], c: '#ffffff', p: [0.1 - Math.min(1.1, along * 0.3) * 0.34, 1.12, 0.114], k: [1.6, 0.7, 0.06] },
     { s: ['box', 0.05, 0.58, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
     { s: ['box', Math.min(1.1, along * 0.3), 0.05, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
   ];
