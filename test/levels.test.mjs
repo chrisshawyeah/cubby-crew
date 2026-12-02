@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
-import { KINDS, ROOMS } from '../js/models.js';
+import { KINDS, ROOMS, partsBox } from '../js/models.js';
 import { cellPixels, reach, LIFT, MIN_TAP, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
@@ -18,9 +18,12 @@ test('there are at least 10 levels, each with its room, its kinds and its helper
 });
 
 test('within a level no two kinds share a main colour, so shape and colour both tell them apart', () => {
+  // A kind's main colour covers at least a quarter of its model, counted by the size of each part's box.
   for (const [kind, K] of Object.entries(KINDS)) {
-    const vox = K.make(0);
-    const share = vox.filter(v => v[3] === K.main).length / vox.length;
+    const size = part => { const b = partsBox([part]); return (b.x1 - b.x0) * (b.y1 - b.y0) * (b.z1 - b.z0); };
+    const parts = K.parts();
+    const all = parts.reduce((a, p) => a + size(p), 0);
+    const share = parts.filter(p => p.c === K.main).reduce((a, p) => a + size(p), 0) / all;
     assert.ok(share >= 0.25, `${kind} is only ${Math.round(share * 100)}% ${K.main}`);
   }
   for (const spec of LEVELS) {
@@ -44,13 +47,13 @@ const THREE = await import('three');
 const { Stage } = await import('../js/render.js');
 
 // A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing
-// and cubes; only the WebGL drawing is left out (Node has none), and nothing here needs it.
+// and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
 function room(spec, [w, h]) {
   const s = Object.create(Stage.prototype);
   Object.assign(s, {
     canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: w, height: h }) }, w, h,
     camera: new THREE.OrthographicCamera(-1, 1, 1, -1, -50, 50), raycaster: new THREE.Raycaster(),
-    world: new THREE.Group(), cubeGeo: new THREE.BoxGeometry(1, 1, 1), mat: new THREE.MeshBasicMaterial(),
+    world: new THREE.Group(), mat: new THREE.MeshBasicMaterial(),
     shadow: new THREE.Mesh(), yaw: Math.PI / 4, glowId: -1, glowUntil: 0, shakes: new Map(), time: 0,
   });
   const L = deal(spec);
@@ -58,7 +61,7 @@ function room(spec, [w, h]) {
   return s;
 }
 
-// Each cube's top corners are projected through the stage's real camera at every turn, so a wrong
+// The top corners of each thing's box are projected through the stage's real camera at every turn, so a wrong
 // reach(), a stack resting at the wrong height or a framing that ignores the stack all fail here.
 test('every room shows its tallest stack whole, at every turn, at each size verify checks', () => {
   const v = new THREE.Vector3();
@@ -68,12 +71,12 @@ test('every room shows its tallest stack whole, at every turn, at each size veri
       for (let k = 0; k < 24; k++) {
         s.turn(Math.PI / 12);
         let most = -Infinity;
-        for (const t of s.level.things) for (const [x, y, z] of s.runs[t.id].vox) for (const dx of [-0.5, 0.5]) for (const dz of [-0.5, 0.5]) {
-          v.set(s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + 1) * V, s.cellZ(t) + (z + dz) * V).project(s.camera);
+        for (const t of s.level.things) for (const x of [s.runs[t.id].box.x0, s.runs[t.id].box.x1]) for (const z of [s.runs[t.id].box.z0, s.runs[t.id].box.z1]) {
+          v.set(s.cellX(t) + x, s.y[t.id] + s.runs[t.id].box.y1, s.cellZ(t) + z).project(s.camera);
           most = Math.max(most, v.y);
         }
         // The view's top edge is at 1.
-        assert.ok(most <= 1, `${spec.name} on the ${id}, turn ${k}: the top cube at ${most.toFixed(3)}, past the view's top`);
+        assert.ok(most <= 1, `${spec.name} on the ${id}, turn ${k}: the top of a thing at ${most.toFixed(3)}, past the view's top`);
       }
     }
   }
@@ -112,20 +115,17 @@ test('straight after the room is built or turned, the camera aims at the middle 
 });
 
 // The lamp rings a thing at pointOf(), and the journeys click there. The thing itself must be in
-// front at that point (a plain tap takes a free thing there, the tongs a covered one) whenever the
-// top or a side of one of its cubes shows. What shows is read from the room itself, ray by ray over
-// a grid across each face, not from pointOf's own samples or thingAt's rules for taps.
-test('the point found for a thing has it in front whenever the top or a side of one of its cubes shows', () => {
+// front at that point (a plain tap takes a free thing there, the tongs a covered one) whenever a
+// patch of it shows. What shows is read from the room itself, ray by ray over a grid of pixels
+// across the thing, not from pointOf's own samples or thingAt's rules for taps.
+test('the point found for a thing has it in front whenever a patch of it shows', () => {
   const [w, h] = STAGES.phone, v = new THREE.Vector3(), ndc = new THREE.Vector2();
-  // The thing whose cube is nearest along the ray at a pixel, or -1.
+  // The thing whose model is nearest along the ray at a pixel, or -1.
   const shown = (s, x, y) => {
     s.raycaster.setFromCamera(ndc.set(x / w * 2 - 1, 1 - y / h * 2), s.camera);
-    const hit = s.raycaster.intersectObject(s.things, false)[0];
-    return hit ? s.owner[hit.instanceId] : -1;
+    const hit = s.raycaster.intersectObjects(s.fills, false)[0];
+    return hit ? hit.object.userData.ids[hit.instanceId] : -1;
   };
-  // Nine points across each face of a cube (the top and the four sides), just inside it.
-  const faces = [[1, 1], [0, 1], [0, -1], [2, 1], [2, -1]].map(([axis, side]) =>
-    [-0.3, 0, 0.3].flatMap(a => [-0.3, 0, 0.3].map(b => { const q = [a, b]; q.splice(axis, 0, side * 0.45); return q; })));
   for (const spec of LEVELS) {
     const s = room(spec, STAGES.phone);
     // The four corner views, by quarter turns from the one each room starts at.
@@ -133,13 +133,24 @@ test('the point found for a thing has it in front whenever the top or a side of 
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
         const p = s.pointOf(t.id), at = shown(s, p.x, p.y);
-        // Its own cube at its point, or nothing (a donut's hole) and a tap there takes it.
+        // Its own model at its point, or nothing (a doughnut's hole) and a tap there takes it.
         if (at === t.id || (at === -1 && s.thingAt(p.x, p.y, true) === t.id)) continue;
-        const whole = s.runs[t.id].vox.some(([x, y, z]) => faces.some(face => face.every(([dx, dy, dz]) => {
-          v.set(s.cellX(t) + (x + dx) * V, s.y[t.id] + (y + 0.5 + dy) * V, s.cellZ(t) + (z + dz) * V).project(s.camera);
-          return shown(s, (v.x + 1) / 2 * w, (1 - v.y) / 2 * h) === t.id;
-        })));
-        assert.ok(!whole, `${spec.name}, turn ${k}: a face of the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows whole, but its point (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) shows ${at < 0 ? 'nothing' : `thing ${at}`}`);
+        // A grid of 12 by 12 pixels over the box the thing fills on the screen; a patch of 3 by 3 of
+        // them all showing it is a part a finger could find.
+        const b = s.runs[t.id].box;
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let n = 0; n < 8; n++) {
+          v.set(s.cellX(t) + (n & 1 ? b.x1 : b.x0), s.y[t.id] + (n & 2 ? b.y1 : b.y0), s.cellZ(t) + (n & 4 ? b.z1 : b.z0)).project(s.camera);
+          const x = (v.x + 1) / 2 * w, y = (1 - v.y) / 2 * h;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        const grid = [];
+        for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) grid[i * 12 + j] = shown(s, x0 + (x1 - x0) * (i + 0.5) / 12, y0 + (y1 - y0) * (j + 0.5) / 12) === t.id;
+        let patch = false;
+        for (let i = 0; i < 10 && !patch; i++) for (let j = 0; j < 10 && !patch; j++) {
+          patch = [0, 1, 2].every(a => [0, 1, 2].every(c => grid[(i + a) * 12 + j + c]));
+        }
+        assert.ok(!patch, `${spec.name}, turn ${k}: a patch of the ${s.free[t.id] ? 'free' : 'covered'} ${t.kind} (${t.id}) shows, but its point (${p.x.toFixed(0)}, ${p.y.toFixed(0)}) shows ${at}`);
       }
     }
   }

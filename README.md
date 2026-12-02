@@ -1,7 +1,8 @@
 # Tiddier
 
-A tidying puzzle in blocky 3D. A little room floats on a pastel sky, its floor heaped with things
-made of cubes: books, socks, ducks, mugs, plants, toy cars and more. Put them all away.
+A tidying puzzle in bright cartoon 3D. A little room floats on a warm sky, its floor heaped with
+chunky, outlined toys and things: books, socks, ducks, mugs, plants, toy cars and more. Put them
+all away.
 
 Play: https://chrisshawyeah.github.io/cubby-crew/ (the address keeps its old name, Cubby Crew, so links
 and saved progress still work). The rooms page lists Chris's other games: Blockers, and Swallower
@@ -109,8 +110,8 @@ and 10 kinder steps between the hard ones (6, 9, 11, 12).
    miss; then loosen or tighten `flip`, `mess`, `basket`, `layers` or the cubby sizes and try again.
 4. `npm test`.
 
-A new kind of thing: a function in `KINDS` in `js/models.js` that returns its cubes, with its name
-and its cubby's colour. A new room: an entry in `ROOMS` (floor, walls, trim and furniture) and, for
+A new kind of thing: an entry in `KINDS` in `js/models.js` whose `parts()` lists its rounded parts
+(`js/toon.js` builds them, outlined and toon-shaded), with its name, height and its cubby's colour. A new room: an entry in `ROOMS` (floor, walls, trim and furniture) and, for
 new furniture, a case in `furniture()`.
 
 ## Change it
@@ -143,5 +144,6 @@ in the treehouse and get out with the helpers, and come back to a half-tidied ki
 
 An original game in the room-tidying sorting genre. It shares the genre's idea (tap clutter into
 category bins, with a holding tray that must not overflow) and nothing else: its name, art, rooms,
-levels, rules details, helpers and look are its own, built on Crumble Crew's stack (three.js, the
-bevelled voxel cubes, sounds and effects, the test-player approach).
+levels, rules details, helpers and look are its own, built on Blockers' stack (three.js, sounds and
+effects, the test-player approach). Its cartoon look (2026-12-02) is drawn in code: rounded parts,
+three-tone toon shading and a warm brown outline, with no pictures made or taken from anywhere.

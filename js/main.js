@@ -225,6 +225,31 @@ function teachStart() {
 
 // ---- playing ---------------------------------------------------------------------------------
 
+// A word of praise that pops over a cubby as it fills, each in its own colour, gone after about a
+// second (css/game.css .praise). Our own words, taken in turn.
+const PRAISE = [['Neat!', '#5fd36a'], ['Spotless!', '#ff9324'], ['So tidy!', '#ff73b2'], ['Sparkly!', '#3f86ff'], ['Lovely!', '#9d5cf6']];
+let praised = 0;
+function praise(p) {
+  const [word, color] = PRAISE[praised++ % PRAISE.length];
+  const e = el('div', 'praise', word);
+  e.setAttribute('aria-hidden', 'true');
+  e.style.left = `${Math.min(Math.max(p.x, 80), window.innerWidth - 80)}px`;
+  e.style.top = `${p.y}px`;
+  e.style.background = color;
+  document.body.append(e);
+  setTimeout(() => e.remove(), 1300);
+}
+
+// A little tag over a basket slot naming the cubby its thing waits for, for about a second.
+function nameTag(p, name) {
+  const e = el('div', 'nametag', name);
+  e.setAttribute('aria-hidden', 'true');
+  e.style.left = `${p.x}px`;
+  e.style.top = `${p.y}px`;
+  document.body.append(e);
+  setTimeout(() => e.remove(), 1200);
+}
+
 function crateRect(spot) {
   const c = $('shelf').querySelectorAll('.crate:not(.next)')[spot];
   const img = c?.querySelector('img') || c;
@@ -291,7 +316,7 @@ function show(events, before, from) {
       redrawSoon(t);
     } else if (ev.t === 'basket') {
       const kind = level.things[ev.id].kind, k = basketIndex++;
-      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }) });
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); nameTag(slotRect(k), KINDS[kind].name); } });
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
@@ -309,6 +334,7 @@ function show(events, before, from) {
         sound.done();
         const p = crateRect(spot);
         fx.poof(p.x, p.y, '#36c46f');
+        praise(p);
       }, t);
       t += LEAVE;
       if (!pulls.length) { redrawSoon(t); continue; }
