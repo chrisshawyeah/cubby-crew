@@ -98,7 +98,7 @@ export const KINDS = {
   ] },
   mug: { main: 'purple', name: 'Mugs', crate: '#d9c8ff', tall: 0.62, parts: () => [
     P(['puck', 0.29, 0.27, 0.6, 0.06], 'purple', [-0.06, 0.3, 0]),
-    P(['puck', 0.24, 0.24, 0.04, 0.015], 'choc', [-0.06, 0.58, 0]),
+    P(['puck', 0.24, 0.24, 0.04, 0.015], 'choc', [-0.06, 0.585, 0]),
     P(['ring', 0.15, 0.055], 'purple', [0.24, 0.32, 0]),
     P(['ball', 0.08], 'white', [-0.06, 0.33, 0.27], null, [1, 1, 0.35]),
   ] },
@@ -111,7 +111,7 @@ export const KINDS = {
   donut: { main: 'pink', name: 'Doughnuts', crate: '#ffd1e6', tall: 0.34, parts: () => [
     P(['ring', 0.26, 0.16], 'honey', [0, 0.16, 0], [Q, 0, 0]),
     P(['ring', 0.26, 0.145], 'pink', [0, 0.22, 0], [Q, 0, 0], [1, 1, 0.7]),
-    ...around(7, (a, i) => P(['caps', 0.022, 0.06], ['white', 'yellow', 'sky', 'mint'][i % 4], [Math.cos(a) * 0.27, 0.325, Math.sin(a) * 0.27], [Q, a * 1.7, 0])),
+    ...around(7, (a, i) => P(['caps', 0.022, 0.06], ['white', 'yellow', 'sky', 'mint'][i % 4], [Math.cos(a) * 0.27, 0.325, Math.sin(a) * 0.27], [0, a * 1.7, Q])),
   ] },
   bottle: { main: 'teal', name: 'Bottles', crate: '#b9eee6', tall: 1.22, parts: () => [
     P(['puck', 0.21, 0.21, 0.78, 0.08], 'teal', [0, 0.39, 0]),
@@ -283,7 +283,7 @@ export function furniture(name, room) {
     ];
     case 'tub': return [
       P(['box', 0.9, 0.52, 1.86, 0.2], 'white', [0.5, 0.31, 1]),
-      P(['box', 0.74, 0.06, 1.7, 0.03], 'sky', [0.5, 0.54, 1]),
+      P(['box', 0.74, 0.06, 1.7, 0.03], 'sky', [0.5, 0.545, 1]),
       P(['ball', 0.1], 'white', [0.4, 0.6, 0.6]), P(['ball', 0.08], 'white', [0.6, 0.6, 0.8]), P(['ball', 0.12], 'white', [0.45, 0.6, 1.4]),
       ...legs(0.12, 0.88, 0.12, 1.88, 0.08, 'honey'),
       P(['caps', 0.04, 0.24], 'grey', [0.5, 0.74, 0.2], [Q, 0, 0]),

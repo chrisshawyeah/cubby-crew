@@ -17,14 +17,15 @@ export function rbox(w, h, d, r = 0.08, n = 6) {
   const half = [w / 2, h / 2, d / 2];
   r = Math.max(0.004, Math.min(r, ...half.map(x => x * 0.9)));
   const inner = half.map(x => x - r);
-  // A face's squares: the middle ones evenly over the flat part, the outer two on the rounding, so
-  // the curve is sampled at about 0, 21, 45, 69 and 90 degrees.
-  const m = n / 2;
+  // A face's squares: the middle ones evenly over the flat part out to where the rounding starts, the
+  // outer one or two on the rounding, so the curve is sampled at about 0, 21, 45, 69 and 90 degrees
+  // (0, 45 and 90 with four squares a face) and a flat face keeps its normals flat to its edge.
+  const m = n / 2, flat = Math.max(1, m - 2);
   const at = (u, ax) => {
     const k = Math.round(u * n), a = Math.abs(k), s = Math.sign(k);
     if (a === m) return s * half[ax];
-    if (a === m - 1) return s * (half[ax] - 0.62 * r);
-    return s * inner[ax] * (a / (m - 1));
+    if (a > flat) return s * (half[ax] - 0.62 * r);
+    return s * inner[ax] * (a / flat);
   };
   const pos = g.attributes.position, nor = g.attributes.normal;
   const p = [0, 0, 0], c = [0, 0, 0];
@@ -69,7 +70,7 @@ export function cone(r, h, seg = 16) {
 // plain box, for floor tiles.
 function shape([kind, a, b, c, d]) {
   switch (kind) {
-    case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : Math.min(a, b, c) < 0.07 || Math.max(a, b, c) < 0.25 ? 2 : 4); }
+    case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : Math.max(a, b, c) < 0.25 ? 2 : 4); }
     case 'ball': return new THREE.SphereGeometry(a, a < 0.08 ? 6 : a < 0.2 ? 9 : 12, a < 0.08 ? 5 : a < 0.2 ? 7 : 9);
     case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : 14);
     case 'ring': return new THREE.TorusGeometry(a, b, b < 0.05 ? 4 : 7, a < 0.15 ? 10 : 18);

@@ -96,8 +96,8 @@ function drawAll(instant = false) {
   redrawAt = 0;
   // Drawn at once, the board as it stands: the steps still queued to show earlier picks (a full
   // cubby carried off, things pulled from the basket, the lamp's rings and light, the win, the
-  // pictures in flight) no longer apply.
-  if (instant) { drawn++; fx.cancel(); lit(); stage?.clearGlow(); }
+  // pictures in flight, the praise and name tags still up) no longer apply.
+  if (instant) { drawn++; fx.cancel(); lit(); stage?.clearGlow(); document.querySelectorAll('.praise, .nametag').forEach(e => e.remove()); }
   drawTop();
   drawShelf(instant);
   drawBasket();
@@ -244,7 +244,8 @@ function praise(p) {
 function nameTag(p, name) {
   const e = el('div', 'nametag', name);
   e.setAttribute('aria-hidden', 'true');
-  e.style.left = `${p.x}px`;
+  // Kept on screen over an end slot (the widest name, Doughnuts, is about 90px wide as it pops).
+  e.style.left = `${Math.min(Math.max(p.x, 48), window.innerWidth - 48)}px`;
   e.style.top = `${p.y}px`;
   document.body.append(e);
   setTimeout(() => e.remove(), 1200);
@@ -316,7 +317,8 @@ function show(events, before, from) {
       redrawSoon(t);
     } else if (ev.t === 'basket') {
       const kind = level.things[ev.id].kind, k = basketIndex++;
-      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); nameTag(slotRect(k), KINDS[kind].name); } });
+      // No tag once a cubby opened by a later pick has taken the thing out of the basket again.
+      fx.fly(imgs[kind], from.x, from.y, () => slotRect(k), { onEnd: () => { sound.tone(300, 0.09, { vol: 0.16, slide: 1.3 }); if (game.st.basket.includes(ev.id)) nameTag(slotRect(k), KINDS[kind].name); } });
       fx.ring(from.x, from.y, '#ffffff', 6, 22, 0.3, 3);
       redrawSoon(t);
     } else if (ev.t === 'filled') {
@@ -354,6 +356,8 @@ function show(events, before, from) {
         const at = pulls.map(id => slotRect(sat.indexOf(id)));
         const st = last ? game.st : { ...game.st, next: opened.q + 1, basket: left };
         drawShelf(false, { ...st, spots: st.spots.map((c, s) => (s === spot ? opened : c)) });
+        // The basket closes up: a name tag up would sit over another thing's slot, or an empty one.
+        document.querySelectorAll('.nametag').forEach(e => e.remove());
         drawBasket(st);
         pulls.forEach((id, k) => fx.fly(imgs[level.things[id].kind], at[k].x, at[k].y, () => crateRect(spot), { dur: 0.36, onEnd: () => sound.pop() }));
         if (last) redrawSoon(420);
@@ -513,8 +517,9 @@ function lit(name) {
 // ---- all rooms -------------------------------------------------------------------------------
 
 // Chris's other games, a card each under the rooms ("More games"), the way Blockers lists them: one
-// line a game. They live on the same site, so a plain link opens one in place, the iPhone app's web
-// view too (the room being played is saved as the page goes, pagehide).
+// line a game. They live on the same site, so a plain link opens one in place (the room being played
+// is saved as the page goes, pagehide). The iPhone app opens them in Safari (ios-app/App.js): its
+// window has no back button to come home by.
 const MORE_GAMES = [
   { name: 'Blockers', line: 'pop the cube sculptures', href: 'https://chrisshawyeah.github.io/voxel-pop/' },
   { name: 'Swallower', line: 'steer a hungry hole and grow', href: 'https://chrisshawyeah.github.io/swallower/' },

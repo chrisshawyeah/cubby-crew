@@ -242,7 +242,9 @@ test('once the room needs helpers, the lamp lights a pick that keeps to the fewe
           assert.ok(h && h.sure, `level ${n}, play ${seed}: no sure pick lit on a room the helpers still tidy`);
           const next = h.slot ? widen(st) : pick(st, h.id, { tongs: !!h.tongs });
           const spent = next.st.used.tongs + next.st.used.slot - st.used.tongs - st.used.slot;
-          if (fewest(next.st) + spent !== least) bad.push(`level ${n}, play ${seed}, pick ${k}`);
+          // A pick that leaves a room no helpers tidy is wrong too (null would count as 0 in the sum).
+          const after = fewest(next.st);
+          if (after === null || after + spent !== least) bad.push(`level ${n}, play ${seed}, pick ${k}`);
           checked++; seen++;
         }
         const fr = freeThings(st), fit = fr.filter(id => fits(st, id));
