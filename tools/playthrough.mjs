@@ -138,14 +138,22 @@ await session(async ({ browser, url }) => {
         }
         const move = line.shift();
         const before = await page.evaluate(() => window.cubby.game.moves.length);
+        let t = null;
         if (move.slot) await button('slot');
         else {
           if (move.tongs) await button('tongs');
-          const t = await reach(move.id);
+          t = await reach(move.id);
           await tapAt(t.x, t.y);
         }
         const last = await page.evaluate(() => { const g = window.cubby.game; return { n: g.moves.length, m: g.moves[g.moves.length - 1] }; });
-        if (last.n !== before + 1 || (!move.slot && last.m.id !== move.id)) throw new Error(`the tap for ${JSON.stringify(move)} did not take it (moves ${before} -> ${last.n}, last ${JSON.stringify(last.m)})`);
+        if (last.n !== before + 1 || (!move.slot && last.m.id !== move.id)) {
+          // What is at that point now, to say why the tap went elsewhere.
+          const now = t && await page.evaluate(([id, x, y]) => {
+            const s = window.cubby.stage, top = document.elementFromPoint(x, y);
+            return { target: window.__kit.target(id), thingAt: s.thingAt(x, y, document.body.classList.contains('tongs-on')), top: top ? top.id || top.className || top.tagName : null, zoom: s.zoom, glide: s.glideDur ? `${s.glideT}/${s.glideDur}` : null, focus: document.activeElement?.id || null };
+          }, [move.id, t.x, t.y]);
+          throw new Error(`the tap for ${JSON.stringify(move)} at ${t ? `${t.x},${t.y}` : 'its button'} did not take it (moves ${before} -> ${last.n}, last ${JSON.stringify(last.m)})${now ? `; now there: ${JSON.stringify(now)}` : ''}`);
+        }
         row.picks++;
         await settle(page);
       }

@@ -56,20 +56,21 @@ await session(async ({ browser, url }) => {
   await page.goto(`${url}?level=${LEVEL}`);
   await roomDrawn(page, LEVEL, { manual: true });
   // The camera's move each frame: a slow figure of eight and a zoom that breathes between the whole
-  // room and 2.5x, when the page can; else a slow turn, as a finger dragging across the room does.
+  // room and the stage's highest zoom (2.5 when it does not say), when the page can; else a slow
+  // turn, as a finger dragging across the room does today.
   const how = await page.evaluate(() => {
     const v = window.__kit.view();
     if (v.pan || v.zoom) {
       let last = null;
       window.__move = s => {
-        if (v.zoom) window.__kit.zoom(1.75 - 0.75 * Math.cos(s * 0.9));
+        if (v.zoom) { const hi = v.zMax || 2.5; window.__kit.zoom((1 + hi) / 2 - (hi - 1) / 2 * Math.cos(s * 0.9)); }
         if (v.pan) {
           const p = { x: 60 * Math.sin(s * 1.3), y: 40 * Math.sin(s * 2.6) };
           if (last) window.__kit.pan(p.x - last.x, p.y - last.y);
           last = p;
         }
       };
-      return `pan ${v.pan ? 'yes' : 'no'}, zoom ${v.zoom ? 'yes' : 'no'}`;
+      return `pan ${v.pan ? 'yes' : 'no'}, zoom ${v.zoom ? `yes, 1 to ${(v.zMax || 2.5).toFixed(2)} (1 = the whole room)` : 'no'}`;
     }
     const s = window.cubby.stage;
     if (typeof s.turn === 'function') { window.__move = () => s.turn(0.004); return 'no pan or zoom here: turning the room'; }
