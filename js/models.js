@@ -1234,6 +1234,23 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('white'), 0, C],
     [0, b + C, PIECE.crate('brown', SMALL.books(['red', 'navy', 'honey'])), 0, C - 0.3],
   ],
+  garage: (a, b) => [
+    [2, -a + 1.3, PIECE.workbench('brown', []), 0, 0.06],
+    [2, -a + 1.3, PIECE.pegboard(1.6), 1.12, 0.01],
+    [2, 0.8, PIECE.window(0.8, 'grey'), 0, 0.01],
+    [2, a - 0.5, PIECE.toolChest('red'), 0, 0.06],
+    [0, -C - b, PIECE.tyres(4), 0, C],
+    [0, -b + 1.0, PIECE.bike('blue'), 0, 0.06],
+    [0, 0.6, PIECE.shelf(1.1, [SMALL.jar('blue'), SMALL.jar('red'), SMALL.bottle('green'), SMALL.jar('yellow')], 'charcoal'), 1.0, 0.01],
+    [0, b - 0.7, PIECE.crate('tan', SMALL.ball('orange')), 0, 0.06],
+    [1, 0, PIECE.hooks(['orange', 'yellow', 'charcoal']), 1.2, 0.01],
+    [1, -b + 0.8, PIECE.cone(), 0, 0.45],
+    [3, a - 1.0, PIECE.cone(), 0, 0.45],
+    [3, -a + 1.2, PIECE.crate('blue', SMALL.jar('red')), 0, 0.06],
+    [null, [a + C, b + C], PIECE.mat(1.0, 1.0, 'charcoal', 'grey')],
+    [2, a + C, PIECE.cone(), 0, C],
+    [0, b + C, PIECE.crate('red', SMALL.jar('blue')), 0, C - 0.3],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
