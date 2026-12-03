@@ -189,22 +189,31 @@ test('the point found for a thing has its model in front whenever a patch of it 
 
 // A doughnut is a ring, so a ray through its middle passes through its hole to whatever it rests on.
 // A tap there is still a tap on the doughnut, plain or with the tongs.
+// (A doughnut whose middle another thing hides, one standing on a heap in front of it, is not tried:
+// a tap there takes the thing in front, as it should.)
 test('a tap on the middle of a doughnut takes the doughnut, not the thing under it', () => {
-  let resting = 0;
+  let resting = 0, tried = 0;
+  const ndc = new THREE.Vector2();
   for (const spec of LEVELS.filter(sp => sp.kinds.includes('donut'))) {
     const s = room(spec, STAGES.phone);
     for (let k = 0; k < 4; k++) {
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
         if (t.kind !== 'donut' || !s.free[t.id]) continue;
-        if (s.level.under[t.id].length) resting++;
         const p = s.screenOf(t.id);
+        s.raycaster.setFromCamera(ndc.set(p.x / s.w * 2 - 1, 1 - p.y / s.h * 2), s.camera);
+        const { origin: o, direction: d } = s.raycaster.ray, top = (s.y[t.id] - o.y + s.runs[t.id].box.y1) / d.y;
+        const first = s.hits().find(h => !s.gone[h.object.userData.ids[h.instanceId]]);
+        if (first && first.object.userData.ids[first.instanceId] !== t.id && first.distance < top) continue;
+        tried++;
+        if (s.level.under[t.id].length) resting++;
         assert.equal(s.thingAt(p.x, p.y), t.id, `${spec.name}, turn ${k}: a tap on the middle of doughnut ${t.id}`);
         assert.equal(s.thingAt(p.x, p.y, true), t.id, `${spec.name}, turn ${k}: the tongs on the middle of doughnut ${t.id}`);
       }
     }
   }
   assert.ok(resting > 0, 'no doughnut rests on another thing, so nothing here was tried');
+  assert.ok(tried > 20, `only ${tried} doughnuts were tried`);
 });
 
 // Only a doughnut has a hole a tap goes through. Another thing's box has empty corners (a sock's
