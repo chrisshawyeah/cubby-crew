@@ -256,7 +256,8 @@ export class Stage {
     const { halfW, halfH } = frame(this.sw, this.sh, size, top);
     this.halfW = halfW; this.halfH = halfH;
     const u = 2 * halfW / this.sw; // world units a pixel at zoom 1 (frame() keeps them square)
-    Object.assign(this.camera, { left: -halfW - l * u, right: halfW + r * u, top: halfH + t * u, bottom: -halfH - b * u });
+    // The frame's half size and its middle's offset from the aim, at zoom 1 (place() applies the zoom).
+    this.lens = { hw: halfW + (l + r) * u / 2, hh: halfH + (t + b) * u / 2, cx: (r - l) * u / 2, cy: (t - b) * u / 2 };
     // A floor cell under a finger needs MIN_TAP pixels, under a mouse MIN_CLICK (set by the tests).
     this.least ??= globalThis.matchMedia?.('(pointer: coarse)').matches === false ? MIN_CLICK : MIN_TAP;
     this.zStart = Math.max(1, this.least * 2 * halfW / this.sw);
@@ -285,7 +286,13 @@ export class Stage {
     const d = 20, gx = this.gx ?? 0, gz = this.gz ?? 0;
     // The camera looks at the spot on the floor (raised by LIFT) the player has panned to, from the
     // room's corner at its turn; its zoom is a multiple of the whole room's.
-    this.camera.zoom = this.zoom ?? 1;
+    const z = this.camera.zoom = this.zoom ?? 1;
+    // three.js zooms about the frame's middle, so where the frame is off-centre (setSafe()) its
+    // offset is shrunk by the zoom here: the aim stays at the middle of the safe part at any zoom.
+    if (this.lens) {
+      const { hw, hh, cx, cy } = this.lens;
+      Object.assign(this.camera, { left: cx / z - hw, right: cx / z + hw, top: cy / z + hh, bottom: cy / z - hh });
+    }
     this.camera.updateProjectionMatrix();
     this.camera.position.set(gx + Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + LIFT, gz + Math.cos(this.yaw) * Math.cos(PITCH) * d);
     this.camera.lookAt(gx, LIFT, gz);
