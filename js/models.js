@@ -1335,6 +1335,25 @@ const LAYOUT = {
     [2, a + C, PIECE.umbrella('teal', 'yellow'), 0, C],
     [0, b + C, PIECE.sandcastle(), 0, C],
   ],
+  treehouse: (a, b) => [
+    [2, -a + 0.6, PIECE.ladder(), 0, 0.06],
+    [2, -a + 2.0, PIECE.branch(), 0.85, 0.01],
+    [2, 0.6, PIECE.porthole(0.32, 'brown'), 1.0, 0.01],
+    [2, a - 0.9, PIECE.bunting(1.6, ['red', 'yellow', 'green', 'blue']), 1.32, 0.01],
+    [2, a - 0.9, PIECE.beanbag('green'), 0, 0.06],
+    [0, -C - b, PIECE.treeTrunk(), 0, C],
+    [2, a - 2.4, PIECE.telescope('navy'), 0, 0.06],
+    [0, -b + 1.0, PIECE.lantern('red'), 1.05, 0.01],
+    [0, 0.1, PIECE.picture(0.7, 0.5, 'brown', 'cream', 'map'), 1.0, 0.01],
+    [0, 0.1, PIECE.crate('tan', SMALL.books(['red', 'blue', 'yellow'])), 0, 0.06],
+    [0, b - 0.8, PIECE.toyBox('brown', 'leaf', SMALL.ball('orange')), 0, 0.06],
+    [1, 0, PIECE.branch(), 0.85, 0.01],
+    [3, 0, PIECE.crate('brown', SMALL.jar('yellow')), 0, 0.06],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'leaf', 'honey')],
+    [2, a + C, PIECE.plant('terracotta'), 0, C],
+    [0, b + C, PIECE.beanbag('orange'), 0, C - 0.42],
+    [2, -a + 2.0, PIECE.crate('tan', SMALL.jar('yellow')), 0, 0.06],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
