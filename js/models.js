@@ -185,6 +185,130 @@ export const KINDS = {
     P(['puck', 0.075, 0.075, 0.06, 0.02], 'blue', [0, 0.56, 0.225], [Q, 0, 0]),
     ...around(3, a => P(['box', 0.06, 0.34, 0.24, 0.03], 'red', [Math.cos(a) * 0.26, 0.2, Math.sin(a) * 0.26], [0, Q - a, 0])),
   ] },
+  // The bigger rooms' kinds (17dec): each its own outline and, mostly, its own main colour.
+  dinosaur: { main: 'leaf', name: 'Dinosaurs', crate: '#b5e3a8', tall: 0.98, parts: () => [
+    P(['ball', 0.26], 'leaf', [-0.04, 0.36, 0], null, [1.3, 1, 0.95]),
+    P(['ball', 0.17], 'mint', [0.04, 0.3, 0.1], null, [1.4, 1, 0.8]),
+    ...[-1, 1].flatMap(sx => [-1, 1].map(sz => P(['puck', 0.075, 0.085, 0.2, 0.03], 'leaf', [sx * 0.16 - 0.03, 0.1, sz * 0.13]))),
+    P(['caps', 0.09, 0.26], 'leaf', [0.22, 0.62, 0], [0, 0, -0.5]),
+    P(['ball', 0.14], 'leaf', [0.32, 0.84, 0], null, [1.25, 0.95, 1]),
+    P(['cone', 0.13, 0.34], 'leaf', [-0.33, 0.3, 0], [0, 0, Q]),
+    ...[-1, 1].flatMap(s => [
+      P(['ball', 0.035], 'black', [0.38, 0.9, s * 0.1]),
+      P(['ball', 0.022], 'charcoal', [0.49, 0.83, s * 0.04]),
+    ]),
+    ...[-0.24, -0.05, 0.12].map((x, i) => P(['cone', 0.06, 0.13], 'orange', [x, 0.6 + (i === 1 ? 0.03 : 0), 0], [0, 0, -0.2])),
+  ] },
+  robot: { main: 'grey', name: 'Robots', crate: '#dfe3ec', tall: 1.12, parts: () => [
+    ...[-1, 1].flatMap(s => [
+      P(['box', 0.14, 0.24, 0.2, 0.05], 'charcoal', [s * 0.12, 0.12, 0]),
+      P(['caps', 0.06, 0.2], 'grey', [s * 0.32, 0.43, 0], [0, 0, s * 0.2]),
+      P(['ball', 0.07], 'charcoal', [s * 0.35, 0.26, 0]),
+      P(['puck', 0.06, 0.06, 0.06, 0.02], 'red', [s * 0.22, 0.8, 0], [0, 0, Q]),
+      P(['ball', 0.055], 'yellow', [s * 0.09, 0.83, 0.16], null, [1, 1, 0.5]),
+    ]),
+    P(['box', 0.5, 0.4, 0.36, 0.08], 'grey', [0, 0.43, 0]),
+    P(['box', 0.26, 0.16, 0.04, 0.02], 'sky', [0, 0.45, 0.18]),
+    P(['ball', 0.035], 'red', [-0.06, 0.45, 0.205]), P(['ball', 0.035], 'yellow', [0.06, 0.45, 0.205]),
+    P(['puck', 0.08, 0.08, 0.06, 0.02], 'charcoal', [0, 0.645, 0]),
+    P(['box', 0.42, 0.3, 0.32, 0.1], 'grey', [0, 0.81, 0]),
+    P(['box', 0.16, 0.03, 0.02, 0.01], 'charcoal', [0, 0.73, 0.165]),
+    P(['caps', 0.02, 0.1], 'charcoal', [0, 1.0, 0]),
+    P(['ball', 0.05], 'red', [0, 1.07, 0]),
+  ] },
+  kite: { main: 'mint', name: 'Kites', crate: '#c8f5da', tall: 1.12, parts: () => [
+    // A diamond in four smaller diamonds: two mint, two pink, a little thinner so no face is shared.
+    ...[[0, 1], [0, -1], [-1, 0], [1, 0]].map(([x, y], i) => P(['box', 0.28, 0.28, i < 2 ? 0.06 : 0.05, 0.02], i < 2 ? 'mint' : 'pink', [x * 0.198, 0.7 + y * 0.198, 0], [0, 0, Q / 2])),
+    P(['caps', 0.02, 0.76], 'brown', [0, 0.7, 0.035]),
+    P(['caps', 0.02, 0.76], 'brown', [0, 0.7, 0.04], [0, 0, Q]),
+    P(['puck', 0.15, 0.17, 0.06, 0.03], 'brown', [0, 0.03, 0]),
+    P(['caps', 0.025, 0.24], 'brown', [0, 0.18, -0.04]),
+    ...[[0.12, 0.22, 0.08, 'red'], [0.2, 0.12, 0.2, 'yellow'], [0.12, 0.05, 0.33, 'sky']].map(([x, y, z, c]) => P(['ball', 0.05], c, [x, y, z], null, [1.5, 0.7, 0.8])),
+    P(['caps', 0.012, 0.36], 'charcoal', [0.12, 0.15, 0.2], [0.9, 0, 0.3]),
+  ] },
+  drum: { main: 'red', name: 'Drums', crate: '#ffc1b8', tall: 0.63, parts: () => [
+    P(['puck', 0.35, 0.35, 0.44, 0.04], 'red', [0, 0.26, 0]),
+    P(['puck', 0.37, 0.37, 0.08, 0.03], 'yellow', [0, 0.04, 0]),
+    P(['puck', 0.37, 0.37, 0.08, 0.03], 'yellow', [0, 0.48, 0]),
+    P(['puck', 0.33, 0.33, 0.04, 0.015], 'white', [0, 0.52, 0]),
+    ...around(8, (a, i) => P(['caps', 0.018, 0.36], 'white', [Math.cos(a) * 0.355, 0.26, Math.sin(a) * 0.355], [0, -a - Q, i % 2 ? 0.5 : -0.5])),
+    ...[-1, 1].flatMap(s => [
+      P(['caps', 0.025, 0.46], 'tan', [0, 0.57 + (s > 0 ? 0.03 : 0), 0], [0, s * 0.5, Q]),
+      P(['ball', 0.045], 'cream', [-Math.cos(s * 0.5) * 0.25, 0.57 + (s > 0 ? 0.03 : 0), Math.sin(s * 0.5) * 0.25]),
+    ]),
+  ] },
+  piggy: { main: 'rose', name: 'Piggy banks', crate: '#ffd9e4', tall: 0.8, parts: () => [
+    P(['ball', 0.3], 'rose', [-0.02, 0.38, 0], null, [1.3, 1, 1]),
+    ...[-1, 1].flatMap(sx => [-1, 1].map(sz => P(['puck', 0.07, 0.07, 0.14, 0.03], 'rose', [sx * 0.18, 0.07, sz * 0.14]))),
+    P(['puck', 0.11, 0.11, 0.1, 0.03], 'pink', [0.4, 0.38, 0], [0, 0, Q]),
+    ...[-1, 1].flatMap(s => [
+      P(['ball', 0.025], 'choc', [0.452, 0.38, s * 0.04]),
+      P(['ball', 0.035], 'black', [0.3, 0.5, s * 0.1]),
+      P(['cone', 0.07, 0.12], 'pink', [0.18, 0.66, s * 0.14], [s * 0.3, 0, -0.2]),
+    ]),
+    P(['box', 0.18, 0.03, 0.05, 0.01], 'charcoal', [-0.05, 0.67, 0]),
+    P(['puck', 0.08, 0.08, 0.025, 0.01], 'honey', [-0.05, 0.72, 0], [Q, 0, 0]),
+    P(['ring', 0.05, 0.016], 'pink', [-0.41, 0.45, 0], [0, Q, 0]),
+  ] },
+  train: { main: 'navy', name: 'Trains', crate: '#b8c4f0', tall: 0.84, parts: () => [
+    P(['box', 0.92, 0.1, 0.4, 0.04], 'charcoal', [0, 0.2, 0]),
+    ...[-1, 1].flatMap(s => [
+      P(['puck', 0.13, 0.13, 0.06, 0.03], 'red', [-0.24, 0.13, s * 0.23], [Q, 0, 0]),
+      P(['puck', 0.13, 0.13, 0.06, 0.03], 'red', [0.08, 0.13, s * 0.23], [Q, 0, 0]),
+      P(['ball', 0.035], 'yellow', [0.08, 0.13, s * 0.265]),
+    ]),
+    P(['puck', 0.17, 0.17, 0.5, 0.05], 'navy', [0.15, 0.42, 0], [0, 0, Q]),
+    P(['puck', 0.07, 0.1, 0.22, 0.03], 'charcoal', [0.28, 0.68, 0]),
+    P(['puck', 0.11, 0.11, 0.06, 0.025], 'red', [0.28, 0.8, 0]),
+    P(['dome', 0.08, 0.08], 'honey', [0.06, 0.57, 0]),
+    P(['box', 0.36, 0.42, 0.44, 0.06], 'navy', [-0.27, 0.46, 0]),
+    P(['box', 0.46, 0.07, 0.52, 0.03], 'red', [-0.27, 0.71, 0]),
+    P(['box', 0.16, 0.14, 0.45, 0.03], 'sky', [-0.27, 0.53, 0]),
+    P(['cone', 0.12, 0.12], 'red', [0.45, 0.16, 0], [0, 0, -Q]),
+    P(['ball', 0.05], 'yellow', [0.44, 0.52, 0]),
+  ] },
+  teapot: { main: 'terracotta', name: 'Teapots', crate: '#fac2a6', tall: 0.73, parts: () => [
+    P(['puck', 0.2, 0.22, 0.06, 0.02], 'terracotta', [0, 0.03, 0]),
+    P(['ball', 0.3], 'terracotta', [0, 0.3, 0], null, [1.15, 0.9, 1.15]),
+    P(['puck', 0.35, 0.35, 0.06, 0.02], 'cream', [0, 0.33, 0]),
+    ...around(6, a => P(['ball', 0.03], 'red', [Math.cos(a) * 0.35, 0.33, Math.sin(a) * 0.35], null, [1, 1, 1])),
+    P(['dome', 0.18, 0.1], 'terracotta', [0, 0.53, 0]),
+    P(['ball', 0.06], 'cream', [0, 0.67, 0]),
+    P(['caps', 0.055, 0.24], 'terracotta', [0.34, 0.38, 0], [0, 0, -0.75]),
+    P(['ring', 0.13, 0.035], 'terracotta', [-0.33, 0.33, 0]),
+  ] },
+  trumpet: { main: 'honey', name: 'Trumpets', crate: '#fbdca6', tall: 0.42, parts: () => [
+    P(['cone', 0.16, 0.3], 'honey', [0.32, 0.18, 0], [0, 0, Q]),
+    P(['ring', 0.155, 0.025], 'honey', [0.47, 0.18, 0], [0, Q, 0]),
+    P(['caps', 0.04, 0.6], 'honey', [-0.04, 0.18, 0], [0, 0, Q]),
+    P(['caps', 0.04, 0.44], 'honey', [-0.08, 0.18, 0.14], [0, 0, Q]),
+    P(['ring', 0.07, 0.04], 'honey', [-0.3, 0.18, 0.07], [Q, 0, 0]),
+    P(['cone', 0.05, 0.1], 'grey', [-0.42, 0.18, 0], [0, 0, -Q]),
+    ...[-0.1, 0.02, 0.14].flatMap(x => [
+      P(['puck', 0.045, 0.045, 0.16, 0.02], 'honey', [x, 0.28, 0.02]),
+      P(['puck', 0.055, 0.055, 0.04, 0.015], 'white', [x, 0.385, 0.02]),
+    ]),
+  ] },
+  headphones: { main: 'lilac', name: 'Headphones', crate: '#e6d8ff', tall: 0.74, parts: () => [
+    // The band, an arch of short rods from one cup over to the other.
+    ...Array.from({ length: 6 }, (_, i) => {
+      const t = Math.PI * (i + 0.5) / 6;
+      return P(['caps', 0.045, 0.12], 'lilac', [Math.cos(t) * 0.3, 0.4 + Math.sin(t) * 0.3, 0], [0, 0, t]);
+    }),
+    ...[-1, 1].flatMap(s => [
+      P(['box', 0.06, 0.12, 0.07, 0.025], 'grey', [s * 0.31, 0.4, 0]),
+      P(['puck', 0.17, 0.17, 0.13, 0.04], 'lilac', [s * 0.33, 0.19, 0], [0, 0, Q]),
+      P(['puck', 0.14, 0.14, 0.08, 0.035], 'charcoal', [s * 0.24, 0.19, 0], [0, 0, Q]),
+      P(['puck', 0.09, 0.09, 0.03, 0.012], 'pink', [s * 0.405, 0.19, 0], [0, 0, Q]),
+    ]),
+  ] },
+  seashell: { main: 'peach', name: 'Seashells', crate: '#ffe2cc', tall: 0.61, parts: () => [
+    // A scallop standing on its hinge: a flat fan, ridges spread over its front.
+    P(['dome', 0.48, 0.48], 'peach', [0, 0.08, 0], null, [1, 1, 0.2]),
+    ...[-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2].map(t => P(['caps', 0.05, 0.42], 'cream', [Math.sin(t) * 0.27, 0.08 + Math.cos(t) * 0.27, 0.05], [0, 0, -t])),
+    P(['box', 0.34, 0.12, 0.16, 0.05], 'peach', [0, 0.06, 0]),
+    P(['ball', 0.07], 'white', [0.27, 0.07, 0.27]),
+  ] },
 };
 
 // How tall each kind stands, in fifths of a cell (V in js/view.js): stacks are built from these.
