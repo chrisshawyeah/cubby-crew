@@ -742,7 +742,7 @@ function viewKey(e) {
   else if (k === '+' || k === '=') stage.zoomBy(1.25);
   else if (k === '-' || k === '_') stage.zoomBy(0.8);
   else if (k === '0') stage.whole();
-  else if (PAN_KEYS[e.key] && !e.target.closest?.('button')) stage.pan(PAN_KEYS[e.key][0] * 60, PAN_KEYS[e.key][1] * 60);
+  else if (PAN_KEYS[e.key]) stage.pan(PAN_KEYS[e.key][0] * 60, PAN_KEYS[e.key][1] * 60);
   else return;
   e.preventDefault();
 }
