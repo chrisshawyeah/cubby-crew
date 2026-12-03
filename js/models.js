@@ -1301,6 +1301,23 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('terracotta'), 0, C],
     [0, b + C, PIECE.canvases(), 0, C - 0.2],
   ],
+  greenhouse: (a, b) => [
+    [2, -a + 1.2, PIECE.planter(2.2), 0, 0.21],
+    [2, -a + 1.2, PIECE.window(1.2, 'green', 'leaves'), 0, 0.01],
+    [2, 0.9, PIECE.plantShelf(1.1), 0, 0.06],
+    [2, a - 0.6, PIECE.plant('terracotta', ['leaf', 'green'], 1.3), 0, 0.5],
+    [0, -C - b, PIECE.plant('cream', ['green', 'leaf'], 1.2), 0, C],
+    [0, -b + 1.0, PIECE.plantShelf(1.1), 0, 0.06],
+    [0, 0.4, PIECE.window(1.0, 'green', 'leaves'), 0, 0.01],
+    [0, 0.4, PIECE.planter(1.2), 0, 0.21],
+    [0, b - 0.7, PIECE.cactus(), 0, 0.35],
+    [1, -b + 0.8, PIECE.wateringCan('blue'), 0, 0.35],
+    [1, 0.4, PIECE.cactus(), 0, 0.35],
+    [3, 0, PIECE.crate('tan', SMALL.pot('terracotta')), 0, 0.06],
+    [null, [a + C, b + C], PIECE.mat(1.0, 1.0, 'green', 'mint')],
+    [2, a + C, PIECE.wateringCan('green'), 0, C],
+    [0, b + C, PIECE.plant('terracotta', ['leaf', 'green'], 1.1), 0, C],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
