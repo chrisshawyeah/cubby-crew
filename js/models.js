@@ -1163,6 +1163,25 @@ const LAYOUT = {
     [2, a + C, PIECE.floorLamp('pink', 0), 0, C],
     [0, b + C, PIECE.plant('white', ['leaf', 'green'], 0.8), 0, C],
   ],
+  playroom: (a, b) => [
+    [2, -a + 0.8, PIECE.toyBox('honey', 'red', [...at(SMALL.ball('blue'), [-0.2, 0, 0]), ...at(SMALL.ball('yellow'), [0.2, 0, 0])]), 0, 0.06],
+    [2, a - 0.9, PIECE.clock('orange'), 1.1, 0.01],
+    [2, -a + 2.4, PIECE.bookcase(0.9, 'sky'), 0, 0.06],
+    [2, 0.9, PIECE.window(1.0, 'yellow'), 0, 0.01],
+    [2, a - 0.9, PIECE.beanbag('orange'), 0, 0.06],
+    [0, -C - b, PIECE.rockingHorse('honey'), 0, C - 0.35],
+    [0, -b + 1.2, PIECE.picture(0.6, 0.5, 'red', 'white', 'dots'), 1.0, 0.01],
+    [0, 0.2, PIECE.sofa(1.6, 'teal', 'mint'), 0, 0.06],
+    [0, 0.2, PIECE.picture(0.8, 0.4, 'yellow', 'sky', 'boat'), 1.15, 0.01],
+    [0, b - 0.7, PIECE.floorLamp('pink'), 0, 0.06],
+    [1, -b + 1.0, PIECE.crate('red', SMALL.books(['yellow', 'blue', 'green'])), 0, 0.06],
+    [1, 0.2, PIECE.bunting(Math.min(2 * b - 1, 3.0), ['red', 'yellow', 'blue', 'green']), 1.32, 0.01],
+    [3, 0, PIECE.crate('blue', SMALL.ball('pink')), 0, 0.06],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'yellow', 'sky')],
+    [null, [-a - C, b + C], PIECE.mat(1.1, 1.1, 'green', 'mint')],
+    [2, a + C, PIECE.plant('yellow'), 0, C],
+    [0, b + C, PIECE.beanbag('pink'), 0, C - 0.42],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
