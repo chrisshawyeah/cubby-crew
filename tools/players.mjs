@@ -10,6 +10,7 @@
 // the planner, slowly.
 import { start, pick, widen, freeThings, fits, basketFull, stuck, won, upNext, free, helpersLeft, deal, needs, hint } from '../js/logic.js';
 import { rng } from '../js/logic.js';
+import { Worker, isMainThread, workerData } from 'node:worker_threads';
 
 function choose(list, r) { return list[Math.floor(r() * list.length)]; }
 
@@ -63,16 +64,54 @@ export function play(level, who, seed, helped = false) {
   throw new Error('a game that never ends');
 }
 
-export function rate(level, who, plays = 300, helped = false) {
+// Helped plays are the slow ones (the lamp searches). With `threads` above 1 (CUBBY_THREADS in the
+// environment sets it for every rate() and measure()), they are shared among that many worker
+// threads: each play is the same game as before (its own seed), so the share won is the same, only
+// sooner. This thread waits for them, so rate() and measure() still answer at once.
+const THREADS = Math.max(1, Math.floor(Number(process.env.CUBBY_THREADS) || 1));
+
+export function rate(level, who, plays = 300, helped = false, threads = THREADS) {
   if (helped) plays = Math.min(plays, 200);
+  if (helped && threads > 1 && plays > 1) return winsShared(level, who, plays, Math.min(threads, plays)) / plays;
   let wins = 0;
   for (let k = 1; k <= plays; k++) if (play(level, who, k, helped).win) wins++;
   return wins / plays;
 }
 
+// The helped plays 1..plays, thread w taking w+1, w+1+threads, ... Each writes its plays' ends into
+// shared memory (1 won, 2 lost, 3 broke) and counts itself done in the last slot.
+function winsShared(level, who, plays, threads) {
+  const res = new Int32Array(new SharedArrayBuffer(4 * (plays + 1)));
+  for (let w = 0; w < threads; w++) {
+    new Worker(new URL(import.meta.url), { workerData: { cubbyPlays: true, level, who, plays, w, threads, res } }).unref();
+  }
+  for (let done; (done = Atomics.load(res, plays)) < threads;) {
+    if (Atomics.wait(res, plays, done, 600000) === 'timed-out') throw new Error('players: the threads took over 10 minutes');
+  }
+  let wins = 0;
+  for (let k = 1; k <= plays; k++) {
+    // A play that broke in its thread is played again here, so its error shows as it would alone.
+    const end = res[k - 1] === 1 || res[k - 1] === 2 ? res[k - 1] : play(level, who, k, true).win ? 1 : 2;
+    if (end === 1) wins++;
+  }
+  return wins;
+}
+
+if (!isMainThread && workerData && workerData.cubbyPlays) {
+  const { level, who, plays, w, threads, res } = workerData;
+  try {
+    for (let k = 1 + w; k <= plays; k += threads) {
+      try { res[k - 1] = play(level, who, k, true).win ? 1 : 2; } catch { res[k - 1] = 3; }
+    }
+  } finally {
+    Atomics.add(res, plays, 1);
+    Atomics.notify(res, plays);
+  }
+}
+
 // Everything the checks look at, for one dealt level. With `spec.reader` and `early`, it stops at
 // the first measure outside its band (the cheap ones first), leaving the rest out.
-export function measure(spec, plays = 300, early = false) {
+export function measure(spec, plays = 300, early = false, threads = THREADS) {
   const level = deal(spec);
   const m = { things: level.things.length, cubbies: level.queue.length };
   const outside = (v, band) => early && band && (v < band[0] - 1e-9 || v > band[1] + 1e-9);
@@ -82,7 +121,7 @@ export function measure(spec, plays = 300, early = false) {
   const need = needs(level);
   m.needs = need ? need.total : null; m.sure = need ? need.sure : false; m.line = need ? need.line.length : 0;
   if (early && m.needs !== spec.needs) return m;
-  m.helped = rate(level, 'reader', plays, true);
+  m.helped = rate(level, 'reader', plays, true, threads);
   return m;
 }
 

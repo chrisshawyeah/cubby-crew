@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ import {
   helpersLeft, basketFull, rng, mixes,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
-import { play, misses } from '../tools/players.mjs';
+import { play, misses, rate } from '../tools/players.mjs';
 
 // A level by hand: things bottom first ({ kind, x, z } in half-cells), the line of cubbies, and settings.
 function make(things, queue, { open = 1, basket = 1, helpers = {} } = {}) {
@@ -221,17 +221,19 @@ function fewest(st) {
 
 test('once the room needs helpers, the lamp lights a pick that keeps to the fewest of them', () => {
   // A hasty player on the rooms with two tongs and a +1 mostly takes a thing that fits, else any
-  // free thing, by its own luck. On each of its first three boards that cannot be tidied without a
-  // helper, the pick the lamp lights, with the helper it spends, must leave a room that the fewest
+  // free thing, by its own luck, for as many picks as the room has things (in a room dug gently from
+  // the top, the boards that need a helper may come late). On each of its first three boards that
+  // cannot be tidied without a helper, the pick the lamp lights, with the helper it spends, must leave a room that the fewest
   // helpers still tidy. Searched with every helper at once, the old lamp spent more on 6 of these
   // plays (levels 9, 11 and 12), and on levels 10 and 12 in the review that found it.
   let checked = 0;
   const bad = [];
   for (const n of [9, 10, 11, 12]) {
+    const level = deal(LEVELS[n - 1]);
     for (let seed = 1; seed <= 20; seed++) {
       const r = rng(seed * 31 + n);
-      let st = start(deal(LEVELS[n - 1])), seen = 0;
-      for (let k = 0; k < 90 && !won(st) && seen < 3; k++) {
+      let st = start(level), seen = 0;
+      for (let k = 0; k < level.things.length && !won(st) && seen < 3; k++) {
         if (!solve(st, { limit: 60000 }).win) {
           const least = fewest(st);
           if (least === null) break;
@@ -279,10 +281,11 @@ test('the seed picker turns down a level it does not have, and reads --upto N as
 });
 
 test('the seed picker turns down flags and values it does not take, stops on a broken try, and writes only seeds it can place', () => {
-  // On a copy of the tool and the files it reads, so even a picker that writes when it should not
-  // leaves the real js/levels.js alone.
+  // On a copy of the tool and the files it reads (every tool, as the picker may use the others), so
+  // even a picker that writes when it should not leaves the real js/levels.js alone.
   const dir = mkdtempSync(join(tmpdir(), 'pick-seeds-'));
-  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', 'tools/players.mjs', 'tools/pick-seeds.mjs']) {
+  const tools = readdirSync(new URL('../tools/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => `tools/${f}`);
+  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', ...tools]) {
     mkdirSync(join(dir, dirname(f)), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(dir, f));
   }
@@ -382,4 +385,96 @@ test('a clean tidy is one with no helper at all', () => {
   const g2 = new Game(L);
   g2.useLamp();
   assert.ok(!g2.clean);
+});
+
+test('every line the planner finds wins when played through the rules, the quick plays too', () => {
+  // Boards along a hasty player's games on three levels, and on deep, crowded rooms of the test's own
+  // (so the quick plays, which only a search that runs out tries, are met whatever the levels
+  // become); the planner searches each with the helpers left, and its line is played again here
+  // through pick() and widen(), as a player would.
+  const deep = { name: 'Deep', kinds: ['rocket', 'car', 'teddy', 'crayon', 'gift', 'book', 'ball', 'block'], per: 6, size: [3, 4],
+    open: 3, basket: 5, grid: [11, 10], piles: 12, layers: 4, flip: 0.85, mess: 0.3, keep: [[0, 0], [1, 0]],
+    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, seed: 14 };
+  const rooms = [LEVELS[5], LEVELS[8], LEVELS[11], deep, { ...deep, seed: 15 }, { ...deep, flip: 0.8, seed: 22 }];
+  const replay = (st, line) => {
+    for (const m of line) {
+      const r = m.slot ? widen(st) : pick(st, m.id, { tongs: !!m.tongs });
+      if (!r) return false;
+      st = r.st;
+    }
+    return won(st);
+  };
+  let wins = 0, quick = 0;
+  const bad = [];
+  for (const [n, spec] of rooms.entries()) {
+    for (let seed = 1; seed <= 4; seed++) {
+      const r = rng(seed * 101 + n);
+      let st = start(deal(spec));
+      for (let k = 0; k < 40 && !won(st); k++) {
+        if (k % 10 === 0) {
+          const res = solve(st, { tongs: helpersLeft(st, 'tongs'), slot: helpersLeft(st, 'slot'), limit: 8000, quick: true });
+          if (res.win) { wins++; if (res.rolls) quick++; if (!replay(st, res.line)) bad.push(`${spec.name}, play ${seed}, pick ${k}`); }
+        }
+        const fr = freeThings(st), fit = fr.filter(id => fits(st, id));
+        const pool = fit.length ? fit : basketFull(st) ? [] : fr;
+        if (!pool.length) break;
+        st = pick(st, pool[Math.floor(r() * pool.length)]).st;
+      }
+    }
+  }
+  assert.deepEqual(bad, [], 'a line that does not win');
+  assert.ok(wins >= 20 && quick >= 3, `only ${wins} wins, ${quick} by quick plays`);
+});
+
+test('the lamp worker (js/lamp.js) answers as hint() does, for a level and boards sent as messages', async () => {
+  // The worker's side, without a browser: `self` stands in for the worker's global, and each
+  // message goes through structuredClone as postMessage would send it.
+  const out = [];
+  const prev = globalThis.self;
+  globalThis.self = { postMessage: m => out.push(structuredClone(m)) };
+  try {
+    await import('../js/lamp.js');
+    const send = m => globalThis.self.onmessage({ data: structuredClone(m) });
+    const level = deal(LEVELS[5]);
+    send({ type: 'hint', ask: 0, board: {} });
+    assert.equal(out.pop().type, 'error', 'a board before its level');
+    send({ type: 'level', level });
+    const r = rng(7);
+    let st = start(level);
+    for (let k = 1; k <= 4 && !won(st); k++) {
+      for (let i = 0; i < 8; i++) {
+        const fr = freeThings(st).filter(id => fits(st, id) || !basketFull(st));
+        if (!fr.length) break;
+        st = pick(st, fr[Math.floor(r() * fr.length)]).st;
+      }
+      const { level: _, ...board } = st;
+      send({ type: 'hint', ask: k, board });
+      assert.deepEqual(out.pop(), { type: 'hint', ask: k, hint: hint(st) });
+    }
+  } finally {
+    globalThis.self = prev;
+  }
+});
+
+test('helped plays shared among threads win the same share as on one', () => {
+  let some = 0;
+  for (const n of [3, 4, 6]) {
+    const level = deal(LEVELS[n - 1]);
+    const one = rate(level, 'reader', 30, true, 1), three = rate(level, 'reader', 30, true, 3);
+    assert.equal(three, one, `level ${n}`);
+    if (one > 0) some++;
+  }
+  assert.ok(some > 0, 'every share was 0: nothing to compare');
+});
+
+test('a lamp answered elsewhere is spent as useLamp() spends it', () => {
+  const g = new Game(deal(LEVELS[0]));
+  assert.equal(g.spendLamp(null), null);
+  assert.equal(g.lamps, 0, 'nothing lit, nothing spent');
+  const h = hint(g.st);
+  assert.deepEqual(g.spendLamp(h), h);
+  assert.equal(g.lamps, 1);
+  for (let k = 0; k < 5; k++) g.spendLamp(h);
+  assert.equal(g.left('lamp'), 0);
+  assert.equal(g.spendLamp(h), null, 'none left');
 });

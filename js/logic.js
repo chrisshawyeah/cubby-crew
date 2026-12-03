@@ -179,8 +179,19 @@ export function clone(st) {
 export const total = st => st.level.things.length;
 export const won = st => st.tidy === st.level.things.length;
 // Free: in the room with nothing resting on it.
-export const free = (st, id) => st.where[id] === ROOM && st.level.over[id].every(j => st.where[j] !== ROOM);
-export const freeThings = st => st.level.things.filter(t => free(st, t.id)).map(t => t.id);
+export function free(st, id) {
+  const w = st.where;
+  if (w[id] !== ROOM) return false;
+  const on = st.level.over[id];
+  for (let i = 0; i < on.length; i++) if (w[on[i]] === ROOM) return false;
+  return true;
+}
+// In order of id (the test players' choices depend on it).
+export function freeThings(st) {
+  const out = [];
+  for (let id = 0; id < st.where.length; id++) if (free(st, id)) out.push(id);
+  return out;
+}
 // The next cubby in line, shown faded beside the shelf (null when there is none).
 export const upNext = st => (st.next < st.level.queue.length ? st.level.queue[st.next] : null);
 
@@ -289,64 +300,331 @@ export const helpersLeft = (st, name) => st.level.helpers[name] - st.used[name];
 // safe: it can take the last place in a cubby that a thing covering something else needed, and
 // even with room for all of its kind, a cubby it fills sooner can open the next one left of another
 // cubby of that next kind, which then takes the things meant for the other.)
-// Returns { win, line: [{ id, tongs? } | { slot: true }], nodes, gaveUp }. gaveUp: it reached
-// `limit` boards first. A win it finds is always a real win; with gaveUp false, no win means none.
-export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
-  const seen = new Set();
-  const line = [];
-  let nodes = 0, gaveUp = false;
-  const key = (st, t, s) => `${st.where.join('')}|${st.spots.map(c => (c ? c.q + ':' + c.n : '-')).join(',')}|${st.slots}|${t}|${s}`;
-  const soon = st => { // how soon each kind's next cubby opens: open now = 0
-    const at = new Map();
-    st.spots.forEach(c => { if (c) { const k = st.level.queue[c.q].kind; if (!at.has(k)) at.set(k, 0); } });
-    for (let q = st.next; q < st.level.queue.length; q++) { const k = st.level.queue[q].kind; if (!at.has(k)) at.set(k, q - st.next + 1); }
-    return at;
+// Returns { win, line: [{ id, tongs? } | { slot: true }], nodes, gaveUp, rolls }. gaveUp: it reached
+// `limit` boards first. `quick` (needs() uses it) adds quick plays when a short search runs out;
+// rolls counts them. A win it finds is always a real win (its line is played again through
+// pick() before it is returned); with gaveUp false, no win means none.
+//
+// For speed it plays on one board of its own, changed in place and changed back, not through
+// pick(): the same rules, kept as counts. A board it remembers is the set of things still in the
+// room, the open cubbies and how full they are, the basket's size and the helpers left. That is
+// all that decides what can still happen: which things wait in the basket follows from them (every
+// thing of a kind out of the room is in a filled cubby, an open one or the basket), and things in
+// the basket go out by kind, so which one of a kind waits does not matter.
+export function solve(st0, { tongs = 0, slot = 0, limit = 200000, quick = false } = {}) {
+  const P = planFor(st0.level);
+  const { n, K, kind, overS, overF, underS, underF, Q, qKind, qSize } = P;
+  const O = st0.spots.length;
+  // The board, as counts: in the room or not; how many things in the room rest on each (cover) and
+  // lie under each (below); the room as bits for the remembered boards.
+  const inRoom = new Uint8Array(n), cover = new Int32Array(n), below = new Int32Array(n);
+  const W = (n + 15) >> 4, words = new Uint16Array(W);
+  for (let i = 0; i < n; i++) if (st0.where[i] === ROOM) { inRoom[i] = 1; words[i >> 4] |= 1 << (i & 15); }
+  for (let i = 0; i < n; i++) {
+    if (!inRoom[i]) continue;
+    for (let a = underS[i]; a < underS[i + 1]; a++) cover[underF[a]]++;
+    for (let a = overS[i]; a < overS[i + 1]; a++) below[overF[a]]++;
+  }
+  const spotQ = new Int32Array(O), spotN = new Int32Array(O);
+  st0.spots.forEach((c, s) => { spotQ[s] = c ? c.q : -1; spotN[s] = c ? c.n : 0; });
+  const bask = new Int32Array(K);
+  for (const id of st0.basket) bask[kind[id]]++;
+  let next = st0.next, tidy = st0.tidy, slots = st0.slots, bLen = st0.basket.length;
+
+  let roomHash = 0;
+  for (let i = 0; i < n; i++) if (inRoom[i]) roomHash ^= P.zob[i];
+  // The free things (in the room, nothing on them) as bits too, kept up as things leave and come
+  // back, so a board's free things are found without looking at every thing.
+  const FW = (n + 31) >> 5, freeW = new Int32Array(FW);
+  for (let i = 0; i < n; i++) if (inRoom[i] && !cover[i]) freeW[i >> 5] |= 1 << (i & 31);
+  const leave = id => {
+    inRoom[id] = 0; words[id >> 4] ^= 1 << (id & 15); roomHash ^= P.zob[id];
+    freeW[id >> 5] &= ~(1 << (id & 31));
+    for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (--cover[j] === 0 && inRoom[j]) freeW[j >> 5] |= 1 << (j & 31); }
+    for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]--;
   };
-  const things = st0.level.things;
-  const step = (st, move, t, s) => {
-    line.push(move);
-    const r = move.slot ? widenFor(st) : pick(move.tongs ? withTongs(st) : st, move.id, { tongs: !!move.tongs });
-    if (go(r.st, t, s)) return true;
-    line.pop();
+  const back = id => {
+    inRoom[id] = 1; words[id >> 4] ^= 1 << (id & 15); roomHash ^= P.zob[id];
+    for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (++cover[j] === 1) freeW[j >> 5] &= ~(1 << (j & 31)); }
+    for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]++;
+    if (!cover[id]) freeW[id >> 5] |= 1 << (id & 31);
+  };
+  // pick() and settle(), on the counts.
+  const fitK = new Int32Array(K);
+  const fitsNow = () => {
+    fitK.fill(-1);
+    for (let i = O - 1; i >= 0; i--) { const q = spotQ[i]; if (q >= 0 && spotN[i] < qSize[q]) fitK[qKind[q]] = i; }
+  };
+  const settle = s => {
+    for (;;) {
+      const q = spotQ[s];
+      if (q < 0 || spotN[s] < qSize[q]) return;
+      if (next >= Q) { spotQ[s] = -1; spotN[s] = 0; return; }
+      const nq = next++, kk = qKind[nq], m = Math.min(bask[kk], qSize[nq]);
+      spotQ[s] = nq; spotN[s] = m; bask[kk] -= m; bLen -= m; tidy += m;
+    }
+  };
+  const take = id => {
+    const k = kind[id];
+    let s = -1;
+    for (let i = 0; i < O; i++) { const q = spotQ[i]; if (q >= 0 && qKind[q] === k && spotN[i] < qSize[q]) { s = i; break; } }
+    leave(id);
+    if (s >= 0) { spotN[s]++; tidy++; settle(s); } else { bask[k]++; bLen++; }
+  };
+  // What a move changes besides the room, kept per depth and put back after.
+  const F = 2 * O + K + 4, depthMax = n + slot + 2;
+  const frames = new Int32Array(depthMax * F);
+  const save = d => {
+    let o = d * F;
+    for (let i = 0; i < O; i++) { frames[o++] = spotQ[i]; frames[o++] = spotN[i]; }
+    for (let k = 0; k < K; k++) frames[o++] = bask[k];
+    frames[o++] = next; frames[o++] = tidy; frames[o++] = slots; frames[o] = bLen;
+  };
+  const restore = d => {
+    let o = d * F;
+    for (let i = 0; i < O; i++) { spotQ[i] = frames[o++]; spotN[i] = frames[o++]; }
+    for (let k = 0; k < K; k++) bask[k] = frames[o++];
+    next = frames[o++]; tidy = frames[o++]; slots = frames[o++]; bLen = frames[o];
+  };
+
+  // The boards seen, in a table of their own: each kept whole (as 16-bit words) and found by a
+  // hash of it, so two boards are the same only when every word is. The room's part of the hash is
+  // kept up as things leave and come back (a random number per thing, xor-ed in).
+  const KL = W + 2 * O + 3, kbuf = new Uint16Array(KL);
+  let tab = new Int32Array(1 << 13), store = new Uint16Array((1 << 11) * KL), count = 0;
+  const hashOf = () => {
+    let h = roomHash;
+    for (let i = W; i < KL; i++) { h = Math.imul(h ^ kbuf[i], 0x01000193); h ^= h >>> 15; }
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return h ^ (h >>> 16);
+  };
+  const place = (t2, h, e) => {
+    const mask = (t2.length >> 1) - 1;
+    let p = h & mask;
+    while (t2[2 * p + 1]) p = (p + 1) & mask;
+    t2[2 * p] = h; t2[2 * p + 1] = e + 1;
+  };
+  // True when this board was seen before; else it is added.
+  const seenBefore = () => {
+    const h = hashOf(), mask = (tab.length >> 1) - 1;
+    for (let p = h & mask; ; p = (p + 1) & mask) {
+      const e = tab[2 * p + 1];
+      if (!e) break;
+      if (tab[2 * p] !== h) continue;
+      let o = (e - 1) * KL, i = 0;
+      while (i < KL && store[o] === kbuf[i]) { o++; i++; }
+      if (i === KL) return true;
+    }
+    if (count * 4 >= tab.length) {
+      const t2 = new Int32Array(tab.length * 2);
+      for (let p = 0; p < tab.length; p += 2) if (tab[p + 1]) place(t2, tab[p], tab[p + 1] - 1);
+      tab = t2;
+    }
+    if ((count + 1) * KL > store.length) { const s2 = new Uint16Array(store.length * 2); s2.set(store); store = s2; }
+    store.set(kbuf, count * KL); place(tab, h, count); count++;
     return false;
   };
-  const go = (st, t, s) => {
-    if (won(st)) return true;
+  const line = [];
+  let nodes = 0, gaveUp = false;
+  const at = new Int32Array(K), plain = new Int32Array(K).fill(-1);
+  const opts = new Int32Array(depthMax * n), score = new Int32Array(depthMax * n);
+  let lim = limit;
+  const go = (d, t, s, top) => {
+    if (top !== undefined) lim = top;
+    if (tidy === n) return true;
     if (gaveUp) return false;
-    const fr = freeThings(st);
-    const k = key(st, t, s);
-    if (seen.has(k)) return false;
-    seen.add(k);
-    if (++nodes > limit) { gaveUp = true; return false; }
-    const at = soon(st);
-    const opts = [];
-    const plain = new Set();
-    const full = basketFull(st);
-    for (const id of fr) {
-      const fit = fits(st, id);
+    for (let i = 0; i < W; i++) kbuf[i] = words[i];
+    for (let i = 0; i < O; i++) { kbuf[W + 2 * i] = spotQ[i] + 1; kbuf[W + 2 * i + 1] = spotN[i]; }
+    kbuf[W + 2 * O] = slots; kbuf[W + 2 * O + 1] = t; kbuf[W + 2 * O + 2] = s;
+    if (seenBefore()) return false;
+    if (++nodes > lim) { gaveUp = true; return false; }
+    // How soon each kind's next cubby opens: open now = 0, none = 99.
+    at.fill(-1);
+    for (let i = 0; i < O; i++) if (spotQ[i] >= 0) at[qKind[spotQ[i]]] = 0;
+    for (let q = next; q < Q; q++) if (at[qKind[q]] < 0) at[qKind[q]] = q - next + 1;
+    fitsNow();
+    const full = bLen >= slots;
+    // Things that fit first, then those whose cubby opens soonest, then those that free the most
+    // (in order of id when alike: a steady sort).
+    const base = d * n;
+    let cnt = 0;
+    for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+      const id = (w << 5) | (31 - Math.clz32(bits & -bits)); // the free things, in order of id
+      const k = kind[id], fit = fitK[k] >= 0;
       if (!fit && full) continue;
-      const below = st.level.under[id].some(j => st.where[j] === ROOM);
-      if (!below) { const pk = things[id].kind; if (plain.has(pk)) continue; plain.add(pk); }
-      const frees = below ? st.level.under[id].filter(j => st.where[j] === ROOM && st.level.over[j].every(o => o === id || st.where[o] !== ROOM)).length : 0;
-      opts.push({ id, fit, frees, at: at.get(things[id].kind) ?? 99 });
+      let frees = 0;
+      if (below[id] === 0) { if (plain[k] === nodes) continue; plain[k] = nodes; }
+      else for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
+      const sc = (fit ? 0 : 1000000) + (at[k] < 0 ? 99 : at[k]) * 1000 + (999 - frees);
+      let p = base + cnt++;
+      while (p > base && score[p - 1] > sc) { score[p] = score[p - 1]; opts[p] = opts[p - 1]; p--; }
+      score[p] = sc; opts[p] = id;
     }
-    // Things that fit first, then those whose cubby opens soonest, then those that free the most.
-    opts.sort((a, b) => (b.fit - a.fit) || a.at - b.at || b.frees - a.frees);
-    for (const o of opts) if (step(st, { id: o.id }, t, s)) return true;
+    for (let o = 0; o < cnt; o++) {
+      const id = opts[base + o];
+      save(d); take(id); line.push({ id });
+      if (go(d + 1, t, s)) return true;
+      line.pop(); restore(d); back(id);
+    }
     // Then the helpers. +1 only with the basket full: a wider basket changes nothing until then. The
     // tongs on any covered thing they may take, full or not: taking one sooner can reach a cubby
     // before a free thing fills it, or basket a thing that rests on several.
-    if (full && s > 0 && step(st, { slot: true }, t, s - 1)) return true;
+    if (full && s > 0) {
+      save(d); slots++; line.push({ slot: true });
+      if (go(d + 1, t, s - 1)) return true;
+      line.pop(); restore(d);
+    }
     if (t > 0) {
-      for (const th of things) {
-        if (st.where[th.id] !== ROOM || free(st, th.id) || (full && !fits(st, th.id))) continue;
-        if (step(st, { id: th.id, tongs: true }, t - 1, s)) return true;
+      fitsNow();
+      for (let id = 0; id < n; id++) {
+        if (!inRoom[id] || !cover[id] || (full && fitK[kind[id]] < 0)) continue;
+        save(d); take(id); line.push({ id, tongs: true });
+        if (go(d + 1, t - 1, s)) return true;
+        line.pop(); restore(d); back(id);
+        fitsNow();
       }
     }
     return false;
   };
-  const win = go(st0, tongs, slot);
-  return { win, line: win ? line.slice() : [], nodes, gaveUp };
+  // With `quick`, quick plays to the end: each pick by a rule of thumb with some luck (the luck
+  // seeded from the board, so the same board gets the same answer). A play that tidies the room is
+  // a win like any other (and is played again through pick() below). They spend at most a quarter
+  // of `limit` in picks; the search after them still has all of `limit`.
+  const moves = new Int32Array(depthMax);
+  const digCost = new Float64Array(n), dig = new Int32Array(n), mark = new Int32Array(n);
+  let stamp = 0;
+  const roll = (rand, t, s) => {
+    let d = 0;
+    for (;;) {
+      if (tidy === n) break;
+      fitsNow();
+      const full = bLen >= slots;
+      let best = -1, bestSc = -1e9;
+      // A thing that fits: one that something else rests on or that uncovers the most, first.
+      for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+        const id = (w << 5) | (31 - Math.clz32(bits & -bits));
+        if (fitK[kind[id]] < 0) continue;
+        let frees = 0;
+        for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
+        const sc = (below[id] > 0 ? 40 : 0) + frees * 10 + rand() * ROLL_FIT;
+        if (sc > bestSc) { bestSc = sc; best = id; }
+      }
+      // The move, coded: a thing's id, -1 for the +1, -2 - id for the tongs; NONE when there is none.
+      let code = best >= 0 ? best : NONE;
+      if (best < 0 && !full) {
+        // Else into the basket: one that uncovers a thing that fits, of a kind whose cubby comes soon.
+        at.fill(-1);
+        for (let i = 0; i < O; i++) if (spotQ[i] >= 0) at[qKind[spotQ[i]]] = 0;
+        for (let q = next; q < Q; q++) if (at[qKind[q]] < 0) at[qKind[q]] = q - next + 1;
+        // The dig: for each covered thing that fits, the things above it, each costing a basket
+        // slot (half for a kind whose cubby is next in line); a free one among them is worth the
+        // cheapest dig it is part of.
+        digCost.fill(1e9);
+        for (let x = 0; x < n; x++) {
+          if (!inRoom[x] || !cover[x] || fitK[kind[x]] < 0) continue;
+          stamp++;
+          let top = 0, cost = 0, sp = 0;
+          for (let a = overS[x]; a < overS[x + 1]; a++) { const y = overF[a]; if (inRoom[y] && mark[y] !== stamp) { mark[y] = stamp; dig[sp++] = y; } }
+          while (top < sp) {
+            const y = dig[top++];
+            cost += fitK[kind[y]] >= 0 ? 0 : at[kind[y]] === 1 ? 1 : 2;
+            for (let a = overS[y]; a < overS[y + 1]; a++) { const z = overF[a]; if (inRoom[z] && mark[z] !== stamp) { mark[z] = stamp; dig[sp++] = z; } }
+          }
+          for (let i = 0; i < sp; i++) { const y = dig[i]; if (!cover[y] && cost < digCost[y]) digCost[y] = cost; }
+        }
+        for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+          const id = (w << 5) | (31 - Math.clz32(bits & -bits));
+          let frees = 0;
+          for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
+          const k = kind[id];
+          const sc = -Math.min(digCost[id], 60) * ROLL_DIG - (at[k] < 0 ? 99 : at[k]) * ROLL_AT + frees * ROLL_FREE + rand() * ROLL_LUCK;
+          if (sc > bestSc) { bestSc = sc; best = id; }
+        }
+        if (best >= 0) code = best;
+      } else if (best < 0) {
+        if (s > 0) { code = -1; s--; } else if (t > 0) {
+          // Stuck: the tongs on a covered thing that fits.
+          for (let id = 0; id < n; id++) {
+            if (!inRoom[id] || !cover[id] || fitK[kind[id]] < 0) continue;
+            const sc = rand();
+            if (sc > bestSc) { bestSc = sc; best = id; }
+          }
+          if (best >= 0) { code = -2 - best; t--; }
+        }
+      }
+      if (code === NONE) break;
+      save(d); moves[d++] = code;
+      if (code === -1) slots++; else take(code >= 0 ? code : -2 - code);
+    }
+    const ok = tidy === n;
+    // A win as minus one more than its length (a board already tidy is not searched, so never 0).
+    if (ok) for (let i = 0; i < d; i++) { const c = moves[i]; line.push(c === -1 ? { slot: true } : c >= 0 ? { id: c } : { id: -2 - c, tongs: true }); }
+    for (let i = d - 1; i >= 0; i--) { const c = moves[i]; restore(i); if (c !== -1) back(c >= 0 ? c : -2 - c); }
+    return ok ? -1 - d : d;
+  };
+  // Without `quick`, the search alone. With it, a short search first: most boards it settles, one
+  // way or the other, and then the answer is the full search's own. Only when it runs out do the
+  // quick plays go, then the full search afresh. (The lamp searches without them: a quick play's
+  // line is a win, but the search from the board after its first pick need not find the rest, so
+  // the lamp's next pick could cost more helpers than the room needs.)
+  const fresh = () => {
+    if (count) { tab.fill(0); count = 0; }
+    // plain[] is stamped with the node count, which starts again from 0.
+    nodes = 0; gaveUp = false; line.length = 0; plain.fill(-1);
+  };
+  let win = go(0, tongs, slot, quick ? Math.min(limit, FIRST) : limit);
+  let rolls = 0;
+  if (quick && !win && gaveUp && limit > FIRST) {
+    fresh();
+    const rand = rng((roomHash ^ Math.imul(tidy + 1, 0x9e3779b1) ^ (slots << 8) ^ (tongs << 4) ^ slot) >>> 0);
+    for (let steps = 0, cap = limit >> 2; steps < cap && !win;) {
+      rolls++;
+      const r = roll(rand, tongs, slot);
+      if (r < 0) win = true;
+      else if (r === 0) break; // no move at all from here: every quick play ends the same way
+      else steps += r;
+    }
+    if (!win) win = go(0, tongs, slot, limit);
+  }
+  if (win) {
+    // Played again through the rules themselves: a line that does not win is a fault here, never a lamp.
+    let st = st0;
+    for (const m of line) {
+      const r = m.slot ? widenFor(st) : pick(m.tongs ? withTongs(st) : st, m.id, { tongs: !!m.tongs });
+      if (!r) throw new Error('planner: its line breaks the rules');
+      st = r.st;
+    }
+    if (!won(st)) throw new Error('planner: its line does not tidy the room');
+  }
+  return { win, line: win ? line.slice() : [], nodes, gaveUp, rolls };
+}
+const NONE = -1e9, FIRST = 3000, ROLL_FIT = 15, ROLL_DIG = 10, ROLL_AT = 3, ROLL_FREE = 2, ROLL_LUCK = 10;
+
+// The level, laid out once for the planner: kinds as numbers, what rests on what as flat lists.
+const plans = new WeakMap();
+function planFor(level) {
+  let p = plans.get(level);
+  if (p) return p;
+  const n = level.things.length;
+  const names = new Map();
+  for (const c of level.queue) if (!names.has(c.kind)) names.set(c.kind, names.size);
+  for (const t of level.things) if (!names.has(t.kind)) names.set(t.kind, names.size);
+  const flat = lists => {
+    const s = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) s[i + 1] = s[i] + lists[i].length;
+    const f = new Int32Array(s[n]);
+    for (let i = 0; i < n; i++) f.set(lists[i], s[i]);
+    return [s, f];
+  };
+  const [overS, overF] = flat(level.over), [underS, underF] = flat(level.under);
+  const r = rng(0x5eed + n);
+  p = {
+    zob: Int32Array.from(level.things, () => (r() * 4294967296) | 0),
+    n, K: names.size, kind: Int32Array.from(level.things, t => names.get(t.kind)), overS, overF, underS, underF,
+    Q: level.queue.length, qKind: Int32Array.from(level.queue, c => names.get(c.kind)), qSize: Int32Array.from(level.queue, c => c.size),
+  };
+  plans.set(level, p);
+  return p;
 }
 
 // The planner's helpers come from its own budget, not the level's: boards it makes carry a copy of
@@ -368,7 +646,7 @@ export function mixes(tongs, slot) {
 export function needs(level, limit = 200000) {
   let sure = true;
   for (const [t, s] of mixes(level.helpers.tongs, level.helpers.slot)) {
-    const r = solve(start(level), { tongs: t, slot: s, limit });
+    const r = solve(start(level), { tongs: t, slot: s, limit, quick: true });
     if (r.win) return { tongs: t, slot: s, total: t + s, line: r.line, sure };
     if (r.gaveUp) sure = false;
   }
@@ -387,7 +665,11 @@ export function hint(st, limit = 30000) {
   // here (fewer helpers win nothing more), so there is no pick to light and no smaller mix to search.
   const all = solve(st, { tongs, slot, limit });
   if (!all.win && !all.gaveUp) return null;
+  // The line it found spends some of them: a mix with at least as many of each is already known to
+  // win, so it is not searched again; its first pick is lit when the smaller mixes come to nothing.
+  const spent = all.win && all.line.length ? [all.line.filter(m => m.tongs).length, all.line.filter(m => m.slot).length] : null;
   for (const [t, s] of mixes(tongs, slot)) {
+    if (spent && t >= spent[0] && s >= spent[1]) return { ...all.line[0], sure: true };
     const r = t === tongs && s === slot ? all : solve(st, { tongs: t, slot: s, limit });
     if (r.win && r.line.length) return { ...r.line[0], sure: true };
   }
@@ -438,8 +720,12 @@ export class Game {
   }
   useLamp() {
     if (this.left('lamp') <= 0) return null;
-    const h = hint(this.st);
-    if (!h) return null;
+    return this.spendLamp(hint(this.st));
+  }
+  // The lamp's answer for this board worked out elsewhere (js/lamp.js, off the page's thread): spent
+  // as useLamp() spends it, so a lamp that lights nothing (null) is not spent.
+  spendLamp(h) {
+    if (this.left('lamp') <= 0 || !h) return null;
     this.lamps++;
     return h;
   }
