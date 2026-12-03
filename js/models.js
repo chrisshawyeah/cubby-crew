@@ -1199,6 +1199,24 @@ const LAYOUT = {
     [0, b + C, PIECE.stool('brown', 'red'), 0, C],
     [1, -b + 1.0, PIECE.pans(), 1.2, 0.01],
   ],
+  bathroom: (a, b) => [
+    [2, -a + 1.2, PIECE.tub('blue'), 0, 0.06],
+    [2, -a + 1.2, PIECE.towels(['pink', 'yellow']), 1.4, 0.01],
+    [2, 0.7, PIECE.basin('pink'), 0, 0.06],
+    [2, 0.7, PIECE.mirror(0.56, 0.62, 'sky'), 1.15, 0.01],
+    [2, a - 0.7, PIECE.toilet(), 0, 0.06],
+    [0, -C - b, PIECE.plant('white'), 0, C],
+    [0, -b + 1.0, PIECE.shelf(1.0, [SMALL.bottle('pink'), SMALL.bottle('teal'), SMALL.jar('yellow')], 'white'), 1.0, 0.01],
+    [0, 0.2, PIECE.window(0.9, 'sky'), 0, 0.01],
+    [0, b - 0.8, PIECE.basket('white', ['sky', 'pink', 'white']), 0, 0.4],
+    [1, 0, PIECE.towels(['teal', 'white', 'sky']), 1.1, 0.01],
+    [3, 0, PIECE.dresser(0.9, 'white', 'sky', SMALL.pot('teal')), 0, 0.06],
+    [null, [-a - C, -b - C + 0.9], PIECE.mat(1.0, 0.6, 'blue', 'sky')],
+    [null, [a + C, b + C], PIECE.rug(0.5, 'teal', 'white')],
+    [2, a + C, PIECE.basket('sky', ['white', 'pink', 'white']), 0, C],
+    [2, a - 0.7, PIECE.picture(0.4, 0.5, 'white', 'sky', 'boat'), 1.22, 0.01],
+    [0, b + C, PIECE.plant('sky', ['green', 'leaf'], 0.8), 0, C],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
