@@ -67,8 +67,9 @@ export async function roomDrawn(page, level, { timeout = 120000, manual = false 
 //                         card, and the stage's own thingAt finds that very thing there)
 //   __kit.still()         true when nothing in the room is moving (things falling, a shake)
 // The names it looks for, the first one found wins: pan: pan, panBy; zoom: zoomTo, setZoom, zoom
-// (or zoomBy, times the zoom now); reset: reset, whole, fit; focus: focus, show, reveal, centre,
-// center. A page with none of them just gets false for each, and the checks go on without.
+// (or zoomBy, times the zoom now or being glided to); reset: reset, whole, fit; focus: focus, show,
+// reveal, centre, center, else panTo(x, z) to the thing's spot on the floor. A page with none of them
+// just gets false for each, and the checks go on without.
 export const KIT = () => {
   const api = () => {
     const c = window.cubby;
@@ -83,20 +84,32 @@ export const KIT = () => {
       zoomBy: find(['zoomBy']),
       reset: find(['reset', 'whole']) || (c?.view ? find(['fit']) : null),
       focus: find(['focus', 'show', 'reveal', 'centre', 'center']),
+      panTo: find(['panTo']),
     };
   };
   const call = (f, ...a) => { if (!f) return false; f.o[f.k](...a); return true; };
   window.__kit = {
-    view() { const a = api(); return { pan: !!a.pan, zoom: !!(a.zoomTo || a.zoomBy), reset: !!a.reset, focus: !!a.focus }; },
+    view() { const a = api(); return { pan: !!a.pan, zoom: !!(a.zoomTo || a.zoomBy), reset: !!a.reset, focus: !!(a.focus || a.panTo) }; },
     pan(dx, dy) { return call(api().pan, dx, dy); },
     zoom(z) {
       const a = api();
       if (a.zoomTo) return call(a.zoomTo, z);
-      if (a.zoomBy) { const now = Number(window.cubby?.view?.zoomLevel ?? window.cubby?.view?.level ?? 1) || 1; return call(a.zoomBy, z / now); }
+      if (a.zoomBy) {
+        // Relative: by the zoom it is on its way to (a glide under way) or at now.
+        const o = a.zoomBy.o, now = Number(o.glideT < o.glideDur ? o.toZoom : o.zoom) || 1;
+        return call(a.zoomBy, z / now);
+      }
       return false;
     },
     reset() { return call(api().reset); },
-    focus(id) { return call(api().focus, id); },
+    focus(id) {
+      const a = api();
+      if (a.focus) return call(a.focus, id);
+      // A camera that glides to a spot on the floor (panTo(x, z), the stage's own floor units).
+      const s = window.cubby?.stage, t = s?.level?.things?.[id];
+      if (a.panTo && t && typeof s.cellX === 'function') return call(a.panTo, s.cellX(t), s.cellZ(t));
+      return false;
+    },
     target(id) {
       const s = window.cubby?.stage;
       if (!s) return { x: 0, y: 0, ok: false, why: 'no stage' };
@@ -115,6 +128,7 @@ export const KIT = () => {
       if (typeof s.still === 'function') return !!s.still();
       if (typeof s.busy === 'function') return !s.busy();
       if (s.shakes?.size) return false;
+      if (s.glideT < s.glideDur) return false; // the camera gliding to a view
       if (Array.isArray(s.y) && Array.isArray(s.runs) && s.level) {
         for (const t of s.level.things) if (!s.gone?.[t.id] && s.runs[t.id] && s.y[t.id] > s.runs[t.id].rest + 1e-4) return false;
       }
