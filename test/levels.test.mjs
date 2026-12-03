@@ -4,7 +4,7 @@ import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
 import { KINDS, ROOMS, partsBox } from '../js/models.js';
-import { cellPixels, LIFT, MIN_TAP, V } from '../js/view.js';
+import { LIFT, MIN_CLICK, MIN_TAP, MAX_ZOOM, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
 test('there are at least 10 levels, each with its room, its kinds and its helpers', () => {
@@ -63,13 +63,16 @@ function room(spec, [w, h]) {
   return s;
 }
 
+// The room zoomed all the way out, as the fit button shows it (js/render.js whole(), at once here).
+const whole = s => (s.look(s.yaw, 1, 0, 0), s);
+
 // The top corners of each thing's box are projected through the stage's real camera at every turn, so a wrong
 // reach(), a stack resting at the wrong height or a framing that ignores the stack all fail here.
-test('every room shows its tallest stack whole, at every turn, at each size verify checks', () => {
+test('zoomed all the way out, every room shows its tallest stack whole, at every turn, at each size verify checks', () => {
   const v = new THREE.Vector3();
   for (const spec of LEVELS) {
     for (const [id, size] of Object.entries(STAGES)) {
-      const s = room(spec, size);
+      const s = whole(room(spec, size));
       for (let k = 0; k < 24; k++) {
         s.turn(Math.PI / 12);
         let most = -Infinity;
@@ -86,15 +89,67 @@ test('every room shows its tallest stack whole, at every turn, at each size veri
 
 // 44 pixels is a fingertip, and the phone is the only size verify checks that is held in a hand (the
 // app and the web app keep to portrait). The two laptop sizes are played with a mouse, which needs
-// less: 24 pixels is the smallest target WCAG 2.2 allows (2.5.8), and their cells are 27 or more.
-const MIN_CLICK = 24;
-test('every floor cell is at least 44 pixels across on the phone (a finger), and 24 on the laptops (a mouse)', () => {
-  for (const [id, [w, h]] of Object.entries(STAGES)) {
+// less: 24 pixels is the smallest target WCAG 2.2 allows (2.5.8). A room starts zoomed in just enough
+// for that (js/render.js fit(), home()), or whole where its cells are that big already, and the player
+// may pan to every cell of it at every turn, at the start view's zoom and at the closest.
+const started = (spec, size, least) => { const s = room(spec, size); s.least = least; s.fit(); return s; };
+const pixelsAcross = s => s.w * s.camera.zoom / (s.camera.right - s.camera.left);
+test('at the start view every floor cell is at least 44 pixels across on the phone (a finger) and 24 on the laptops (a mouse), and panning brings every cell into view', () => {
+  const v = new THREE.Vector3();
+  for (const [id, size] of Object.entries(STAGES)) {
     const least = id === 'phone' ? MIN_TAP : MIN_CLICK;
     for (const spec of LEVELS) {
-      // Framed as the room frames itself: as high as its stacks or its walls, whichever shows higher.
-      const px = cellPixels(w, h, spec.grid, room(spec, [w, h]).top);
-      assert.ok(px >= least, `${spec.name} on the ${id}: ${px.toFixed(1)} px`);
+      const s = started(spec, size, least), [W, D] = spec.grid;
+      const px = pixelsAcross(s);
+      assert.ok(px >= least - 1e-9, `${spec.name} on the ${id}: ${px.toFixed(1)} px at the start view`);
+      assert.ok(Math.abs(s.gx) < 1e-9 && Math.abs(s.gz) < 1e-9, `${spec.name} on the ${id}: the start view aims at (${s.gx}, ${s.gz}), not the middle of the floor`);
+      for (const zoom of [s.zStart, s.zMax]) {
+        for (let k = 0; k < 4; k++) {
+          const yaw = Math.PI / 4 + k * Math.PI / 2;
+          for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
+            const cx = x + 0.5 - W / 2, cz = z + 0.5 - D / 2;
+            s.look(yaw, zoom, cx, cz);
+            for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+              v.set(cx + dx, 0, cz + dz).project(s.camera);
+              assert.ok(Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, `${spec.name} on the ${id}, zoom ${zoom.toFixed(2)}, turn ${k}: cell (${x}, ${z}) panned to shows its corner at (${v.x.toFixed(2)}, ${v.y.toFixed(2)}), off the screen`);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+// The zoom runs from the whole room to MAX_ZOOM times the start view, and however far the player
+// drags, the room stays on the screen: the middle of the screen is over the floor and the screen
+// inside the whole room's frame. Zoomed all the way out the room cannot be dragged at all.
+test('the zoom stays between the whole room and its closest, and a drag never takes the room off the screen', () => {
+  const v = new THREE.Vector3(), ray = new THREE.Vector3(), at = new THREE.Vector3();
+  for (const [id, size] of Object.entries(STAGES)) {
+    for (const spec of [LEVELS[0], LEVELS.at(-1)]) {
+      const s = started(spec, size, id === 'phone' ? MIN_TAP : MIN_CLICK), [W, D] = spec.grid;
+      const [w, h] = size;
+      s.zoomAt(1000, w / 3, h / 4);
+      assert.ok(Math.abs(s.zoom - s.zStart * MAX_ZOOM) < 1e-9, `${spec.name} on the ${id}: zoomed in to ${s.zoom.toFixed(2)}, past ${(s.zStart * MAX_ZOOM).toFixed(2)}`);
+      for (const [dx, dy] of [[1e5, 0], [-1e5, 0], [0, 1e5], [0, -1e5], [1e5, 1e5], [-1e5, 1e5], [1e5, -1e5], [-1e5, -1e5]]) {
+        for (const turn of [0, 1.1, Math.PI / 2]) {
+          s.turn(turn);
+          s.pan(dx, dy);
+          // Where the ray through the middle of the screen meets the floor.
+          s.camera.getWorldDirection(ray);
+          at.copy(s.camera.position).addScaledVector(ray, -s.camera.position.y / ray.y);
+          assert.ok(Math.abs(at.x) <= W / 2 + 1 && Math.abs(at.z) <= D / 2 + 1, `${spec.name} on the ${id}, dragged (${dx}, ${dy}) at turn ${turn}: the middle of the screen is over (${at.x.toFixed(1)}, ${at.z.toFixed(1)}), off the floor`);
+          // The middle of the whole room's frame (its aim) shows no further out than the zoom allows.
+          v.set(0, LIFT, 0).project(s.camera);
+          assert.ok(Math.abs(v.x) <= s.zoom - 1 + 1e-6 && Math.abs(v.y) <= s.zoom - 1 + 1e-6, `${spec.name} on the ${id}, dragged (${dx}, ${dy}): the screen runs past the room's frame`);
+        }
+      }
+      s.zoomAt(1e-4, w / 2, h / 2);
+      assert.equal(s.zoom, 1, `${spec.name} on the ${id}: zoomed out to ${s.zoom}, past the whole room`);
+      for (const [dx, dy] of [[300, 0], [0, -300], [-200, 200]]) {
+        s.pan(dx, dy);
+        assert.ok(Math.hypot(s.gx, s.gz) < 1e-9, `${spec.name} on the ${id}: zoomed all the way out, a drag moved the room to (${s.gx}, ${s.gz})`);
+      }
     }
   }
 });
@@ -102,18 +157,20 @@ test('every floor cell is at least 44 pixels across on the phone (a finger), and
 // A check run straight after the room turns (or is first built) reads the camera before the next
 // frame draws, so the camera's matrices must already hold the new turn. The middle of the view shows
 // at every turn, so a corner of the floor is checked too: turning the room by an angle shows it where
-// the view before the turn showed that corner turned the other way.
+// the view before the turn showed that corner turned the other way. Checked at the start view and
+// zoomed all the way out.
 test('straight after the room is built or turned, the camera aims at the middle of the view and shows the new turn', () => {
-  const s = room(LEVELS[0], STAGES.phone);
-  const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  for (const dYaw of [0, 1.2, -2.5]) {
-    const before = s.camera.clone();
-    if (dYaw) s.turn(dYaw);
-    v.set(0, LIFT, 0).project(s.camera);
-    assert.ok(Math.hypot(v.x, v.y) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)})`);
-    const was = new THREE.Vector3(1, 0, 1).applyAxisAngle(up, -dYaw).project(before);
-    v.set(1, 0, 1).project(s.camera);
-    assert.ok(Math.hypot(v.x - was.x, v.y - was.y) < 1e-6, `after turning ${dYaw}: the corner shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), not (${was.x.toFixed(3)}, ${was.y.toFixed(3)})`);
+  for (const s of [room(LEVELS[0], STAGES.phone), whole(room(LEVELS.at(-1), STAGES.phone))]) {
+    const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    for (const dYaw of [0, 1.2, -2.5]) {
+      const before = s.camera.clone();
+      if (dYaw) s.turn(dYaw);
+      v.set(0, LIFT, 0).project(s.camera);
+      assert.ok(Math.hypot(v.x, v.y) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)})`);
+      const was = new THREE.Vector3(1, 0, 1).applyAxisAngle(up, -dYaw).project(before);
+      v.set(1, 0, 1).project(s.camera);
+      assert.ok(Math.hypot(v.x - was.x, v.y - was.y) < 1e-6, `after turning ${dYaw}: the corner shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), not (${was.x.toFixed(3)}, ${was.y.toFixed(3)})`);
+    }
   }
 });
 
@@ -229,11 +286,11 @@ test('only a doughnut is tapped through its middle', () => {
 
 // The camera aims low in the room (LIFT), and the far corner of the walls stands higher than most
 // stacks, so on a wide screen the walls must be framed whole too: their capping rail and its outline.
-test('every room shows its walls whole, at every turn, at each size verify checks', () => {
+test('zoomed all the way out, every room shows its walls whole, at every turn, at each size verify checks', () => {
   const v = new THREE.Vector3(), box = new THREE.Box3();
   for (const spec of LEVELS) {
     for (const [id, size] of Object.entries(STAGES)) {
-      const s = room(spec, size);
+      const s = whole(room(spec, size));
       for (let k = 0; k < 24; k++) {
         s.turn(Math.PI / 12);
         s.world.updateMatrixWorld(true);

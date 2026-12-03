@@ -116,9 +116,12 @@ function redrawSoon(ms) {
 function drawTop() {
   const st = game.st;
   $('level-name').textContent = `Level ${n}`;
-  $('level-sub').textContent = `${spec.name} · ${st.tidy} / ${total(st)}`;
+  // What is left to put away: the things in the room and in the basket.
+  const left = total(st) - st.tidy;
+  $('level-sub').textContent = `${spec.name} · ${left} ${left === 1 ? 'thing' : 'things'} left`;
   $('progress').style.width = `${(100 * st.tidy) / total(st)}%`;
-  $('again').setAttribute('aria-label', `Level ${n}, ${spec.name}, ${st.tidy} of ${total(st)} tidied. Start this room again`);
+  $('hard').hidden = !spec.hard;
+  $('again').setAttribute('aria-label', `Level ${n}, ${spec.name}${spec.hard ? ', a hard room' : ''}, ${left} of ${total(st)} things left. Start this room again`);
 }
 
 function picture(kind, cls = '') {
@@ -127,6 +130,8 @@ function picture(kind, cls = '') {
 
 function drawShelf(instant, st = game.st) {
   const shelf = $('shelf');
+  // Four open cubbies (and the next) take narrower crates (css/game.css).
+  shelf.dataset.open = st.spots.length;
   const old = [...shelf.querySelectorAll('.crate:not(.next)')];
   const frag = [];
   st.spots.forEach((c, s) => {
@@ -182,9 +187,12 @@ function drawBasket(st = game.st) {
   b.replaceChildren(...slots);
   b.classList.toggle('full', st.basket.length >= st.slots && mode === 'stuck');
   b.setAttribute('aria-label', `Basket, ${st.basket.length} of ${st.slots}`);
-  // The basket's margins, padding and border (css/game.css .basket), then the gaps between its slots.
-  const w = Math.min(46, Math.floor((Math.min(window.innerWidth, 520) - 20 - 14 - 6 - (st.slots - 1) * 5) / st.slots));
-  document.documentElement.style.setProperty('--slot', `${Math.max(36, w)}px`);
+  // The basket's margins, padding and border (css/game.css .basket), then the gaps between its slots:
+  // eight slots (seven and +1) close up a little to fit a phone of 360 pixels.
+  const gap = st.slots >= 8 ? 4 : 5;
+  b.style.gap = `${gap}px`;
+  const w = Math.min(46, Math.floor((Math.min(window.innerWidth, 520) - 20 - 14 - 6 - (st.slots - 1) * gap) / st.slots));
+  document.documentElement.style.setProperty('--slot', `${Math.max(34, w)}px`);
   // A name tag still up goes with its thing: along as the basket closes up, out of sight while a cubby
   // filling ahead of it is still being shown (the basket is drawn as that step left it), and away once
   // a cubby has taken its thing.
@@ -233,8 +241,12 @@ function teachStart() {
   if (tongsOn) return say('Tongs: tap any thing, even one under others.');
   if (n === 1 && st.picks === 0) return say('Tap a thing on top of a pile. It hops into its cubby.');
   if (st.basket.length >= st.slots - 1 && st.basket.length > 0 && game.left('lamp') > 0 && !taught.lamp) return say('Basket nearly full. The lamp shows a safe pick.', 0, true);
+  // A room that starts zoomed in has more than the screen shows.
+  if (!taught.view && st.picks >= 1 && stage?.zStart > 1) return say(matchMedia('(pointer: coarse)').matches ? 'Drag to look round the room. Pinch to zoom.' : 'Drag to look round the room. Scroll to zoom.');
   say('');
 }
+// The player has moved the view: the line that teaches it is done with.
+function looked() { if (!taught.view) { learnt('view'); if (!$('coach').classList.contains('warn')) teachStart(); } }
 
 // ---- playing ---------------------------------------------------------------------------------
 
@@ -521,8 +533,23 @@ function setTongs(on) {
   if (!on && stuck(game.st)) showStuck(); else teachStart();
 }
 
+// The lamp thinks before it lights (in a big room the pick takes a moment): its button shows so and
+// a second press waits. The pick is worked out once the page has drawn that, for the board it was
+// asked on (a move made meanwhile asks again).
+let thinking = false;
 function lamp() {
-  if (mode !== 'play' || game.left('lamp') <= 0) return;
+  if (mode !== 'play' || game.left('lamp') <= 0 || thinking) return;
+  thinking = true;
+  const b = $('lamp'), st = game.st;
+  b.classList.add('thinking'); b.setAttribute('aria-busy', 'true');
+  requestAnimationFrame(() => setTimeout(() => {
+    thinking = false;
+    b.classList.remove('thinking'); b.removeAttribute('aria-busy');
+    if (mode === 'play' && game.st === st) lampNow();
+  }, 0));
+}
+
+function lampNow() {
   const h = game.useLamp();
   if (!h) { sound.nope(); return say('Nothing to light here.', 1500); }
   learnt('lamp');
@@ -531,6 +558,8 @@ function lamp() {
   drawTools();
   if (h.slot) { lit('slot'); return say('The lamp says: take one more basket slot (+1).', LESSON_MS); }
   stage?.glow(h.id, 4);
+  // Off the screen (zoomed in, panned away): the view glides to it.
+  if (stage && !stage.shows(h.id, 40)) { const t = stage.level.things[h.id]; stage.panTo(stage.cellX(t), stage.cellZ(t)); }
   // Rings over it too, so it shows however small it is or wherever it hides, while the board is
   // the one it was lit on (a pick or an undo moves it on).
   const was = drawn, st = game.st;
@@ -596,28 +625,81 @@ function openRooms() {
 
 function wire() {
   const canvas = $('room');
-  let down = null;
+  // One finger (or the mouse) taps, or once it moves more than DRAG pixels drags the room along (with
+  // Shift held, a mouse drag turns it). Two fingers pinch to zoom, move together to pan, and twist
+  // (past TWIST radians) to turn. The wheel, and a trackpad's pinch, zooms about the pointer.
+  const DRAG = 8, TWIST = 0.25;
+  const pts = new Map(); // the pointers down: id -> { x, y }
+  let press = null;      // the one pointer down that may still be a tap: { x, y, id, moved }
+  let pinch = null;      // two fingers: their distance, angle and middle, and the twist so far
+  const pair = () => {
+    const it = pts.values(), p = it.next().value, q = it.next().value;
+    return { d: Math.max(1, Math.hypot(q.x - p.x, q.y - p.y)), a: Math.atan2(q.y - p.y, q.x - p.x), x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+  };
   canvas.addEventListener('pointerdown', e => {
-    // A tap or a turn is one finger or the main button: a right click, or a second finger while
-    // one is down (never the primary one), would pick what is under it.
-    if (!e.isPrimary || e.button !== 0) return;
+    // A right click picks nothing; a second finger makes the first no tap.
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     sound.unlock();
-    down = { x: e.clientX, y: e.clientY, lastX: e.clientX, moved: false, id: e.pointerId };
     canvas.setPointerCapture?.(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) press = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
+    else { press = null; pinch = { ...pair(), twist: 0, twisting: false }; }
   });
   canvas.addEventListener('pointermove', e => {
-    if (!down || e.pointerId !== down.id) return;
-    if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down.moved = true;
-    if (down.moved && stage) { stage.turn(-(e.clientX - down.lastX) * 0.012); }
-    down.lastX = e.clientX;
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (!stage || !(dx || dy)) return;
+    if (pts.size === 1) {
+      if (press && !press.moved) {
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= DRAG) return;
+        // Past DRAG: the room catches up with the whole move since the press.
+        press.moved = true;
+        looked();
+        if (e.shiftKey && e.pointerType === 'mouse') stage.turn(-(e.clientX - press.x) * 0.012);
+        else stage.pan(e.clientX - press.x, e.clientY - press.y);
+        return;
+      }
+      if (e.shiftKey && e.pointerType === 'mouse') stage.turn(-dx * 0.012);
+      else stage.pan(dx, dy);
+    } else if (pinch) {
+      looked();
+      const now = pair();
+      stage.zoomAt(now.d / pinch.d, now.x, now.y);
+      stage.pan(now.x - pinch.x, now.y - pinch.y);
+      let da = now.a - pinch.a;
+      da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+      if (!pinch.twisting && Math.abs(pinch.twist += da) > TWIST) { pinch.twisting = true; da = pinch.twist; }
+      if (pinch.twisting) stage.turn(da);
+      Object.assign(pinch, { d: now.d, a: now.a, x: now.x, y: now.y });
+    }
   });
   const up = e => {
-    if (!down || e.pointerId !== down.id) return;
-    const d = down; down = null;
-    if (e.type === 'pointerup' && !d.moved) tap(e.clientX, e.clientY);
+    if (!pts.delete(e.pointerId)) return;
+    if (press?.id === e.pointerId) {
+      const d = press; press = null;
+      if (e.type === 'pointerup' && !d.moved) tap(e.clientX, e.clientY);
+    }
+    // A finger left after a pinch drags the room on; it is no tap.
+    pinch = pts.size >= 2 ? { ...pair(), twist: 0, twisting: false } : null;
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => {
+    if (!stage) return;
+    e.preventDefault();
+    looked();
+    const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    // A trackpad's pinch comes as the wheel with Ctrl held, in small steps.
+    stage.zoomAt(Math.exp(-e.deltaY * k * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY);
+  }, { passive: false });
+
+  // The view's buttons: turn a quarter, zoom in and out, and the whole room.
+  $('turn').addEventListener('click', () => stage?.spin(Math.PI / 2));
+  $('zoom-in').addEventListener('click', () => { looked(); stage?.zoomBy(1.25); });
+  $('zoom-out').addEventListener('click', () => { looked(); stage?.zoomBy(0.8); });
+  $('fit').addEventListener('click', () => stage?.whole());
 
   $('lamp').addEventListener('click', () => { sound.unlock(); lamp(); });
   $('undo').addEventListener('click', () => { sound.unlock(); undo(); });
@@ -643,9 +725,39 @@ function wire() {
     if (e.key === 'Escape') { if (!$('rooms-page').hidden) $('rooms-close').click(); else if (tongsOn) setTongs(false); }
     // No undo behind the room list: the room it would change is out of sight.
     if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); if ($('rooms-page').hidden) undo(); }
+    viewKey(e);
   });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); else checkForUpdate(); });
   window.addEventListener('pagehide', save);
+}
+
+// The view's keys, with no card or room list over the room: Q and E turn, + and - zoom, 0 shows the
+// whole room, the arrows pan.
+const PAN_KEYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+function viewKey(e) {
+  if (!stage || e.metaKey || e.ctrlKey || e.altKey || !$('card-veil').hidden || !$('rooms-page').hidden) return;
+  const k = e.key.toLowerCase();
+  if (k === 'q') stage.spin(-Math.PI / 2);
+  else if (k === 'e') stage.spin(Math.PI / 2);
+  else if (k === '+' || k === '=') stage.zoomBy(1.25);
+  else if (k === '-' || k === '_') stage.zoomBy(0.8);
+  else if (k === '0') stage.whole();
+  else if (PAN_KEYS[e.key] && !e.target.closest?.('button')) stage.pan(PAN_KEYS[e.key][0] * 60, PAN_KEYS[e.key][1] * 60);
+  else return;
+  e.preventDefault();
+}
+
+// The zoom as the page shows it (1x at the start view), and which zoom buttons can do anything. Set
+// only when it changes, as the view moves (js/render.js look()).
+let shownZoom = NaN, shownEnds = '';
+function drawView() {
+  const z = Math.round(stage.zoomShown * 10) / 10, ends = `${stage.zoom >= stage.zMax - 1e-6}${stage.zoom <= 1 + 1e-6}`;
+  if (z !== shownZoom) { shownZoom = z; $('zoom-level').textContent = `${z}x`; }
+  if (ends !== shownEnds) {
+    shownEnds = ends;
+    $('zoom-in').disabled = stage.zoom >= stage.zMax - 1e-6;
+    $('zoom-out').disabled = $('fit').disabled = stage.zoom <= 1 + 1e-6;
+  }
 }
 
 // A new version loads only between rooms (not started yet, as #again counts it, or the room just
@@ -679,6 +791,7 @@ async function loadStage() {
   try {
     const { Stage } = await import('./render.js');
     stage = new Stage($('room'));
+    stage.onView = drawView;
     stage.setLevel(level, spec, game.st);
     paint();
     drawTools();
@@ -688,6 +801,7 @@ async function loadStage() {
     const frame = now => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      stage.steer(dt);
       stage.render(dt);
       fx.update(dt);
       requestAnimationFrame(frame);
@@ -719,4 +833,12 @@ loadStage();
 window.cubby = {
   get level() { return n; }, get game() { return game; }, get mode() { return mode; }, get stage() { return stage; },
   start: startLevel, tap, openRooms, checkForUpdate, total: () => total(game.st), freeThings: () => freeThings(game.st),
+  // The camera: zoom (1 is the start view, as the page shows it), pan by a drag of (x, y) pixels,
+  // zoom about a point, turn, and fit (the whole room) or home (the start view).
+  view: {
+    get zoom() { return stage?.zoomShown; }, get whole() { return stage ? stage.zoom <= 1 + 1e-6 : true; },
+    pan: (x, y) => stage?.pan(x, y), zoomAt: (f, x, y) => stage?.zoomAt(f, x, y), zoomBy: f => stage?.zoomBy(f),
+    turn: dYaw => stage?.spin(dYaw), fit: () => stage?.whole(), home: () => stage?.home(), panTo: (gx, gz) => stage?.panTo(gx, gz),
+    shows: id => stage?.shows(id),
+  },
 };

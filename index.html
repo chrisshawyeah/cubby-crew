@@ -33,6 +33,7 @@
     <button class="nav" id="rooms" aria-label="All rooms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg></button>
     <button class="title" id="again" aria-label="Start this room again">
       <h1 id="level-name">&nbsp;</h1>
+      <span class="badge" id="hard" aria-hidden="true" hidden>Hard room</span>
       <span class="sub" id="level-sub">&nbsp;</span>
       <span class="progress" aria-hidden="true"><i id="progress"></i></span>
     </button>
@@ -45,7 +46,14 @@
   <section class="shelf" id="shelf" aria-label="Cubbies"></section>
 
   <main class="stage" id="stage">
-    <canvas id="room" aria-label="The room. Tap a thing on top of a pile."></canvas>
+    <canvas id="room" aria-label="The room. Tap a thing on top of a pile. Drag to look round it; pinch, scroll or the zoom buttons to zoom."></canvas>
+    <div class="view-ctl" role="group" aria-label="Zoom">
+      <button class="vbtn" id="zoom-in" aria-label="Zoom in" aria-keyshortcuts="+"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <output class="zoom-level" id="zoom-level" aria-label="Zoom">1x</output>
+      <button class="vbtn" id="zoom-out" aria-label="Zoom out" aria-keyshortcuts="-"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button class="vbtn" id="fit" aria-label="Show the whole room" aria-keyshortcuts="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+    </div>
+    <button class="vbtn turn" id="turn" aria-label="Turn the room" aria-keyshortcuts="E Q"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M18.5 3.5v4h-4"/></svg></button>
     <p class="coach" id="coach" hidden></p>
   </main>
 
