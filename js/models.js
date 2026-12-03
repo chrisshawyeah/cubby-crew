@@ -1400,13 +1400,16 @@ const LAYOUT = {
   ],
 };
 
-// The room's decoration for a play floor W by D cells: pieces as above.
+// The room's decoration for a play floor W by D cells: pieces as above. The first piece of every
+// room is its signature furniture (ROOMS[room].furniture: the bed, the counter, the tub...), marked
+// `furniture: true`; it stands in the margin against a back wall, as no level keeps floor cells for it.
 export function decor(roomKey, W, D) {
   const lay = LAYOUT[roomKey] || LAYOUT.bedroom;
   const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN;
-  return lay(W / 2, D / 2).map(([side, along, parts, y = 0, out = 0]) => {
-    if (side === null) return { parts, at: [along[0], 0, along[1]], turn: 0, side: null };
+  return lay(W / 2, D / 2).map(([side, along, parts, y = 0, out = 0], i) => {
+    const mark = i === 0 ? { furniture: true } : {};
+    if (side === null) return { parts, at: [along[0], 0, along[1]], turn: 0, side: null, ...mark };
     const at = side === 0 ? [-hx + out, y, along] : side === 1 ? [hx - out, y, along] : side === 2 ? [along, y, -hz + out] : [along, y, hz - out];
-    return { parts, at, turn: [Q, -Q, 0, Math.PI][side], side };
+    return { parts, at, turn: [Q, -Q, 0, Math.PI][side], side, ...mark };
   });
 }

@@ -59,11 +59,38 @@ test('the kinds come in at least 12 main colours', () => {
   for (const K of Object.values(KINDS)) assert.ok(COLORS[K.main], `${K.name}: main ${K.main} is not in the palette`);
 });
 
+// A level that keeps no floor cells (every level since the rooms grew, 17 December 2026) has its
+// room's signature furniture in the decoration instead: one piece, the first, standing on the floor
+// in the margin against a back wall, never over the play floor, outside the walls or above them.
+test('every room\'s signature furniture stands in the margin against a back wall, never on the play floor', () => {
+  for (const spec of LEVELS) {
+    if (spec.keep?.length) continue;
+    const [W, D] = spec.grid;
+    const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN, e = 0.005;
+    const sig = decor(spec.room, W, D).filter(p => p.furniture);
+    assert.equal(sig.length, 1, `${spec.name}: ${sig.length} pieces marked as the ${ROOMS[spec.room].furniture}`);
+    const [p] = sig;
+    for (const part of p.parts) known(part, `${spec.name} ${ROOMS[spec.room].furniture}`);
+    assert.ok(p.side === 0 || p.side === 2, `${spec.name}: the ${ROOMS[spec.room].furniture} stands against wall ${p.side}, not a back wall`);
+    const b = partsBox(p.parts, p.turn);
+    const x0 = b.x0 + p.at[0], x1 = b.x1 + p.at[0], y0 = b.y0 + p.at[1], y1 = b.y1 + p.at[1], z0 = b.z0 + p.at[2], z1 = b.z1 + p.at[2];
+    const where = `x ${x0.toFixed(2)}..${x1.toFixed(2)}, y ${y0.toFixed(2)}..${y1.toFixed(2)}, z ${z0.toFixed(2)}..${z1.toFixed(2)}`;
+    assert.ok(y0 >= -0.01 && y0 <= 0.05 && y1 <= WALL_TOP, `${spec.name}: the ${ROOMS[spec.room].furniture} is not on the floor under the wall's top: ${where}`);
+    assert.ok(x0 >= -hx - e && x1 <= hx + e && z0 >= -hz - e && z1 <= hz + e, `${spec.name}: the ${ROOMS[spec.room].furniture} goes outside the walls: ${where}`);
+    const over = x0 < W / 2 - e && x1 > -W / 2 + e && z0 < D / 2 - e && z1 > -D / 2 + e;
+    assert.ok(!over, `${spec.name}: the ${ROOMS[spec.room].furniture} stands over the play floor: ${where}`);
+  }
+});
+
+// A level that still keeps cells clear has its furniture drawn in them, from the corner of the first
+// (js/render.js).
 test('every piece of furniture stands in the cells its rooms keep clear', () => {
   for (const spec of LEVELS) {
     const room = ROOMS[spec.room];
     const parts = furniture(room.furniture, room);
     assert.ok(parts.length, `${spec.name}: no ${room.furniture}`);
+    for (const part of parts) known(part, room.furniture);
+    if (!spec.keep?.length) continue;
     // Furniture is placed from the corner of the first kept cell (js/render.js).
     const [kx, kz] = spec.keep[0];
     const kept = new Set(spec.keep.map(([x, z]) => `${x},${z}`));
