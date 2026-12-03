@@ -394,3 +394,23 @@ test('the curve: level 1 nearly always tidies, and from level 6 the reader mostl
   // Helpers always make a level easier to tidy than without, in its bands.
   for (const spec of LEVELS) assert.ok(spec.helped[0] >= spec.reader[0], spec.name);
 });
+
+// The rooms grew to at least three times their size on 17 December 2026: the floor (25 cells on
+// levels 1 and 2 before, 36 after them) and the things in it, and no level has fewer things than the
+// one before. At most 13 cells a side.
+test('every room is at least three times its old size, and no level has fewer things than the one before', () => {
+  const OLD = [12, 18, 30, 30, 30, 36, 41, 41, 42, 48, 47, 53];
+  let before = 0;
+  for (const [i, spec] of LEVELS.entries()) {
+    const [w, d] = spec.grid;
+    assert.ok(w * d >= 3 * (i < 2 ? 25 : 36) && w <= 13 && d <= 13, `${spec.name}: a floor of ${w} by ${d}`);
+    const n = deal(spec).things.length;
+    assert.ok(n >= 3 * OLD[Math.min(i, OLD.length - 1)], `${spec.name}: ${n} things`);
+    assert.ok(n >= before, `${spec.name}: ${n} things, fewer than the ${before} before it`);
+    before = n;
+  }
+});
+
+test('the last level is the first announced as hard, and only it', () => {
+  assert.deepEqual(LEVELS.map(spec => !!spec.hard), LEVELS.map((_, i) => i === LEVELS.length - 1));
+});
