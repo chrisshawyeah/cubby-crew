@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
-import { KINDS, ROOMS, partsBox } from '../js/models.js';
+import { KINDS, ROOMS, partsBox, decor } from '../js/models.js';
 import { cellPixels, LIFT, MIN_TAP, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
@@ -46,7 +46,7 @@ const STAGES = { phone: [390, 511], laptop: [520, 432], 'short-laptop': [520, 28
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
 const { Stage, wallParts } = await import('../js/render.js');
-const { lights, OUTLINE } = await import('../js/toon.js');
+const { lights, OUTLINE, build } = await import('../js/toon.js');
 
 // A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing,
 // sun, materials and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
@@ -189,22 +189,38 @@ test('the point found for a thing has its model in front whenever a patch of it 
 
 // A doughnut is a ring, so a ray through its middle passes through its hole to whatever it rests on.
 // A tap there is still a tap on the doughnut, plain or with the tongs.
+// (A doughnut whose middle another thing hides, one standing on a heap in front of it, is not tried:
+// a tap there takes the thing in front, as it should. In the bigger rooms a few are hidden so at
+// every turn: a plant in the Kitchen, a ball, a bottle or an apple on the Beach hut's heaps.)
+// Each one tried proves its hole is open (the ray meets no part of the doughnut itself), and many
+// rays go through the hole to the very thing the doughnut rests on.
 test('a tap on the middle of a doughnut takes the doughnut, not the thing under it', () => {
-  let resting = 0;
+  let resting = 0, tried = 0, beneath = 0;
+  const ndc = new THREE.Vector2();
   for (const spec of LEVELS.filter(sp => sp.kinds.includes('donut'))) {
     const s = room(spec, STAGES.phone);
     for (let k = 0; k < 4; k++) {
       s.turn(Math.PI / 2);
       for (const t of s.level.things) {
         if (t.kind !== 'donut' || !s.free[t.id]) continue;
-        if (s.level.under[t.id].length) resting++;
         const p = s.screenOf(t.id);
+        s.raycaster.setFromCamera(ndc.set(p.x / s.w * 2 - 1, 1 - p.y / s.h * 2), s.camera);
+        const { origin: o, direction: d } = s.raycaster.ray, top = (s.y[t.id] - o.y + s.runs[t.id].box.y1) / d.y;
+        const first = s.hits().find(h => !s.gone[h.object.userData.ids[h.instanceId]]);
+        if (first && first.object.userData.ids[first.instanceId] !== t.id && first.distance < top) continue;
+        tried++;
+        if (s.level.under[t.id].length) resting++;
+        const met = first ? first.object.userData.ids[first.instanceId] : -1;
+        assert.notEqual(met, t.id, `${spec.name}, turn ${k}: the ray through the middle of doughnut ${t.id} meets its own ring, not its hole`);
+        if (s.level.under[t.id].includes(met)) beneath++;
         assert.equal(s.thingAt(p.x, p.y), t.id, `${spec.name}, turn ${k}: a tap on the middle of doughnut ${t.id}`);
         assert.equal(s.thingAt(p.x, p.y, true), t.id, `${spec.name}, turn ${k}: the tongs on the middle of doughnut ${t.id}`);
       }
     }
   }
   assert.ok(resting > 0, 'no doughnut rests on another thing, so nothing here was tried');
+  assert.ok(tried > 20, `only ${tried} doughnuts were tried`);
+  assert.ok(beneath > 10, `only ${beneath} rays through a doughnut's hole met the thing it rests on`);
 });
 
 // Only a doughnut has a hole a tap goes through. Another thing's box has empty corners (a sock's
@@ -262,6 +278,38 @@ test('the rug lies flat on the floor, so things stand on it rather than in it', 
   }
 });
 
+// The room's decoration (js/models.js decor) is drawn where it says: a wall's pieces as one solid
+// inside that wall's group, so they hide with the wall when it would stand between the camera and
+// the room; the pieces with no wall in one solid in the room, always shown. Each solid's box is the
+// box of its pieces, each built on its own and put at its spot.
+test('the decoration stands where it says, a wall\'s pieces part of that wall, so they hide with it', () => {
+  const drawn = new THREE.Box3(), want = new THREE.Box3(), one = new THREE.Box3(), m = new THREE.Matrix4();
+  for (const spec of LEVELS) {
+    const s = room(spec, STAGES.phone), [W, D] = s.level.grid;
+    s.world.updateMatrixWorld(true);
+    const pieces = decor(spec.room, W, D), groups = [];
+    s.world.traverse(o => { if (o.userData.decor !== undefined) groups.push(o); });
+    const keys = new Set(pieces.map(p => p.side ?? 'free'));
+    assert.equal(groups.length, keys.size, `${spec.room}: ${groups.length} decoration solids for ${keys.size} walls and the room`);
+    for (const g of groups) {
+      const key = g.userData.decor, at = `${spec.room}, ${key === 'free' ? 'standing free' : `wall ${key}`}`;
+      assert.equal(g.parent, key === 'free' ? s.world : s.walls[key], `${at}: in the wrong group`);
+      want.makeEmpty();
+      for (const p of pieces.filter(p => (p.side ?? 'free') === key)) {
+        const geo = build(p.parts, p.turn || 0), a = p.at || [0, 0, 0];
+        geo.computeBoundingBox();
+        want.union(one.copy(geo.boundingBox).applyMatrix4(m.makeTranslation(a[0], a[1], a[2])));
+        geo.dispose();
+      }
+      want.applyMatrix4(s.world.matrixWorld);
+      drawn.setFromObject(g);
+      for (const k of ['min', 'max']) for (const ax of ['x', 'y', 'z']) {
+        assert.ok(Math.abs(drawn[k][ax] - want[k][ax]) < 1e-4, `${at}: drawn ${k} ${ax} ${drawn[k][ax].toFixed(3)}, its pieces' ${want[k][ax].toFixed(3)}`);
+      }
+    }
+  }
+});
+
 // The tree and the cloud in the window are outside, painted on its glass: they lie on the glass, in
 // front of it so they show, but behind the window's bars and never over its frame.
 test('the tree and the cloud in the window stay on its glass, behind its bars', () => {
@@ -308,9 +356,11 @@ test('with reduced motion on, the lamp\'s glow holds still and a refused tap doe
   const was = globalThis.window;
   globalThis.window = { matchMedia: q => ({ matches: q.includes('reduce') }) };
   try {
+    // (The colour is read as its numbers, not as a hex code: a lit white thing is brighter than white,
+    // which a hex code cannot show.)
     const s = room(LEVELS[0], STAGES.phone);
     const t = s.level.things[0], [mesh, i] = s.slot[t.id], m = new THREE.Matrix4(), c = new THREE.Color();
-    const look = () => { s.writeThings(); mesh.getMatrixAt(i, m); mesh.getColorAt(i, c); return m.elements.map(x => x.toFixed(6)).join() + c.getHexString(); };
+    const look = () => { s.writeThings(); mesh.getMatrixAt(i, m); mesh.getColorAt(i, c); return m.elements.map(x => x.toFixed(6)).join() + c.toArray().map(x => x.toFixed(4)).join(); };
     const plain = look();
     s.glow(t.id);
     const seen = new Set();
