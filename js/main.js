@@ -800,8 +800,10 @@ async function loadStage() {
     let last = performance.now();
     const frame = now => {
       const dt = Math.min(0.05, (now - last) / 1000);
+      // A glide of the view keeps to its time on a slow device: steered by the time that passed, not
+      // the capped step the things move by (a frame a second would stretch a third of a second to 7).
+      stage.steer(Math.min(1, (now - last) / 1000));
       last = now;
-      stage.steer(dt);
       stage.render(dt);
       fx.update(dt);
       requestAnimationFrame(frame);

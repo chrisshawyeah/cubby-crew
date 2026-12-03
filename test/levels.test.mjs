@@ -36,10 +36,10 @@ test('within a level no two kinds share a main colour, so shape and colour both 
   }
 });
 
-// The room's canvas at the three sizes verify/config.ts checks, measured in a browser (2 December
-// 2026, with the cartoon look's taller bars): a phone of 390 by 844, a laptop of 1280 by 800 and a
-// short laptop of 1280 by 600.
-const STAGES = { phone: [390, 511], laptop: [520, 432], 'short-laptop': [520, 283] };
+// The room's canvas at the three sizes verify/config.ts checks, measured in a browser (3 December
+// 2026, a laptop's cubbies down the left and its basket and helpers down the right): a phone of 390
+// by 844, a laptop of 1280 by 800 and a short laptop of 1280 by 600.
+const STAGES = { phone: [390, 511], laptop: [691, 718], 'short-laptop': [691, 527] };
 
 // js/render.js imports three.js by its bare name, as the page's import map gives it; here that name
 // points at the vendored copy, so the room's own camera and taps can be checked without a browser.

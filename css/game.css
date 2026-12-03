@@ -284,7 +284,8 @@ body.tongs-on #room { cursor: crosshair; }
 .buzz { position: fixed; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 
 /* A laptop or a wide window: the room takes the window's whole width, and the bars round it stay
-   phone-shaped in the middle, a little roomier. */
+   phone-shaped in the middle, a little roomier (a window 960px or wider, wider than tall, lays them
+   out down the sides instead: the block after the short windows' ones). */
 @media (min-width: 700px) {
   #app { max-width: none; }
   .top, .shelf, .tools { width: 100%; max-width: 520px; margin-left: auto; margin-right: auto; }
@@ -316,6 +317,29 @@ body.tongs-on #room { cursor: crosshair; }
   .tool { height: 56px; }
   .tool svg { width: 24px; height: 24px; }
   .tool b { font-size: 19px; line-height: 24px; }
+}
+/* A wide window (a laptop): the cubbies down the left, the basket and helpers down the right, so the
+   room has the window's whole height below the top bar. Squeezed between bars above and below, a wide
+   window's room is a short strip and its floor cells show small. */
+@media (min-width: 960px) and (min-aspect-ratio: 5/4) {
+  #app {
+    --side: clamp(240px, 23vw, 320px); display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    grid-template-rows: auto minmax(0, 1fr) auto auto minmax(0, 1fr);
+  }
+  .top { grid-column: 1 / -1; grid-row: 1; }
+  .stage { grid-column: 2; grid-row: 2 / -1; }
+  /* Zoomed in, the room fades out at its sides rather than stopping at a hard edge. */
+  #room { -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px calc(100% - 32px), transparent); }
+  .shelf {
+    grid-column: 1; grid-row: 2 / -1; align-self: center; width: auto; max-width: none; margin: 0; min-height: 0;
+    display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 24px 12px; padding: 14px 6px 14px 16px;
+  }
+  .basket { grid-column: 3; grid-row: 3; flex-wrap: wrap; align-self: auto; width: auto; max-width: none; margin: 0 16px 0 6px; }
+  .tools {
+    grid-column: 3; grid-row: 4; width: auto; margin: 0; padding: 20px 16px 0 6px;
+    display: grid; grid-template-columns: repeat(2, 64px); justify-content: center; gap: 18px 22px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   /* The praise and the name tags stay still where they pop, for their time. */
