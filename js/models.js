@@ -1267,6 +1267,23 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('white'), 0, C],
     [0, b + C, PIECE.basket('sky', ['white', 'pink', 'yellow']), 0, C],
   ],
+  attic: (a, b) => [
+    [2, -a + 0.9, PIECE.trunk('choc', 'honey'), 0, 0.06],
+    [2, -a + 0.9, PIECE.picture(0.6, 0.45, 'honey', 'cream', 'sun'), 1.1, 0.01],
+    [2, 0.5, PIECE.porthole(0.34, 'brown'), 1.0, 0.01],
+    [2, a - 0.8, PIECE.boxes(), 0, 0.06],
+    [0, -C - b, PIECE.dressForm('rose'), 0, C - 0.3],
+    [0, -b + 1.2, PIECE.armchair('green', 'cream'), 0, 0.06],
+    [0, 0.6, PIECE.rockingHorse('cream'), 0, 0.06],
+    [0, b - 0.8, PIECE.floorLamp('honey'), 0, 0.06],
+    [0, -b + 1.2, PIECE.clock('brown'), 1.15, 0.01],
+    [1, 0, PIECE.crate('tan', SMALL.books(['red', 'brown', 'navy'])), 0, 0.06],
+    [1, -b + 0.8, PIECE.mirror(0.5, 0.7, 'honey'), 1.05, 0.01],
+    [3, -a + 1.0, PIECE.boxes(), 0, 0.06],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'terracotta', 'cream')],
+    [2, a + C, PIECE.plant('cream', ['green', 'leaf'], 0.8), 0, C],
+    [0, b + C, PIECE.boxes(), 0, C - 0.35],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
