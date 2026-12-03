@@ -1163,6 +1163,11 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.rug(0.62, 'pink', 'white')],
     [2, a + C, PIECE.floorLamp('pink', 0), 0, C],
     [0, b + C, PIECE.plant('white', ['leaf', 'green'], 0.8), 0, C],
+    [2, -a + 2.85, PIECE.sideTable('white', SMALL.lamp('pink')), 0, 0.06],
+    [2, a - 1.85, PIECE.bookcase(0.9, 'honey'), 0, 0.06],
+    [0, -b + 2.7, PIECE.desk('honey', 'white', SMALL.books(['pink', 'sky', 'yellow'])), 0, 0.06],
+    [0, 0.6, PIECE.crate('rose', SMALL.ball('yellow')), 0, 0.06],
+    [0, b - 1.9, PIECE.plant('yellow'), 0, 0.5],
   ],
   playroom: (a, b) => [
     [2, -a + 0.8, PIECE.toyBox('honey', 'red', [...at(SMALL.ball('blue'), [-0.2, 0, 0]), ...at(SMALL.ball('yellow'), [0.2, 0, 0])]), 0, 0.06],
@@ -1182,6 +1187,9 @@ const LAYOUT = {
     [null, [-a - C, b + C], PIECE.mat(1.1, 1.1, 'green', 'mint')],
     [2, a + C, PIECE.plant('yellow'), 0, C],
     [0, b + C, PIECE.beanbag('pink'), 0, C - 0.42],
+    [0, (-b - 0.8) / 2, PIECE.toyBox('teal', 'yellow', SMALL.ball('red')), 0, 0.06],
+    [0, (b - 0.2) / 2, PIECE.plant('sky'), 0, 0.5],
+    [2, a - 1.9, PIECE.crate('yellow', SMALL.books(['red', 'blue', 'green'])), 0, 0.06],
   ],
   kitchen: (a, b) => [
     [2, -a + 1.5, PIECE.counter(2.8, 'teal', 'mint'), 0, 0.06],
@@ -1199,6 +1207,9 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('terracotta'), 0, C],
     [0, b + C, PIECE.stool('brown', 'red'), 0, C],
     [1, -b + 1.0, PIECE.pans(), 1.2, 0.01],
+    [0, (-b - 0.3) / 2, PIECE.dresser(1.0, 'white', 'mint', [...at(SMALL.jar('red'), [-0.22, 0, 0]), ...at(SMALL.pot('terracotta'), [0.2, 0, 0])]), 0, 0.06],
+    [0, (b - 0.4) / 2, PIECE.crate('tan', [...at(SMALL.ball('red'), [-0.15, 0, 0]), ...at(SMALL.ball('green'), [0.15, 0, 0])]), 0, 0.06],
+    [2, a - 1.7, PIECE.dresser(0.9, 'mint', 'white', SMALL.pot('terracotta')), 0, 0.06],
   ],
   bathroom: (a, b) => [
     [2, -a + 1.2, PIECE.tub('blue'), 0, 0.06],
@@ -1217,6 +1228,10 @@ const LAYOUT = {
     [2, a + C, PIECE.basket('sky', ['white', 'pink', 'white']), 0, C],
     [2, a - 0.7, PIECE.picture(0.4, 0.5, 'white', 'sky', 'boat'), 1.22, 0.01],
     [0, b + C, PIECE.plant('sky', ['green', 'leaf'], 0.8), 0, C],
+    [0, (-b - 0.6) / 2, PIECE.stool('white', 'sky'), 0, 0.4],
+    [0, (b - 0.6) / 2, PIECE.plant('pink', ['green', 'leaf'], 0.9), 0, 0.5],
+    [2, a - 2.05, PIECE.dresser(0.8, 'white', 'pink', SMALL.bottle('sky')), 0, 0.06],
+    [2, (-a + 2.2) / 2, PIECE.sideTable('white', SMALL.vase('pink')), 0, 0.06],
   ],
   study: (a, b) => [
     [2, -a + 1.0, PIECE.desk('tan', 'brown', SMALL.lamp('purple')), 0, 0.06],
@@ -1234,6 +1249,9 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.rug(0.62, 'purple', 'lilac')],
     [2, a + C, PIECE.plant('white'), 0, C],
     [0, b + C, PIECE.crate('brown', SMALL.books(['red', 'navy', 'honey'])), 0, C - 0.3],
+    [0, (-b + 1) / 2, PIECE.bookcase(0.9, 'brown', ['teal', 'honey', 'red', 'navy']), 0, 0.06],
+    [0, (b + 0.1) / 2, PIECE.floorLamp('honey'), 0, 0.06],
+    [2, a - 1.9, PIECE.plant('terracotta', ['leaf', 'green'], 1.0), 0, 0.5],
   ],
   garage: (a, b) => [
     [2, -a + 1.3, PIECE.workbench('brown', []), 0, 0.06],
@@ -1251,6 +1269,9 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.mat(1.0, 1.0, 'charcoal', 'grey')],
     [2, a + C, PIECE.cone(), 0, C],
     [0, b + C, PIECE.crate('red', SMALL.jar('blue')), 0, C - 0.3],
+    [0, -b / 2 + 0.3, PIECE.toolChest('blue'), 0, 0.06],
+    [0, b / 2 + 0.5, PIECE.tyres(2), 0, 0.45],
+    [2, a - 1.75, PIECE.crate('green', SMALL.jar('yellow')), 0, 0.06],
   ],
   laundry: (a, b) => [
     [2, -a + 0.6, PIECE.washer('pink', false), 0, 0.06],
@@ -1267,6 +1288,9 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.rug(0.6, 'lilac', 'white')],
     [2, a + C, PIECE.plant('white'), 0, C],
     [0, b + C, PIECE.basket('sky', ['white', 'pink', 'yellow']), 0, C],
+    [0, (-b - 0.5) / 2, PIECE.toyBox('sky', 'white', SMALL.ball('pink')), 0, 0.06],
+    [0, (b + 0.3) / 2, PIECE.plant('pink'), 0, 0.5],
+    [2, a - 1.75, PIECE.crate('pink', SMALL.bottle('sky')), 0, 0.06],
   ],
   attic: (a, b) => [
     [2, -a + 0.9, PIECE.trunk('choc', 'honey'), 0, 0.06],
@@ -1284,6 +1308,11 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.rug(0.62, 'terracotta', 'cream')],
     [2, a + C, PIECE.plant('cream', ['green', 'leaf'], 0.8), 0, C],
     [0, b + C, PIECE.boxes(), 0, C - 0.35],
+    [2, -1.0, PIECE.bookcase(0.9, 'choc', ['honey', 'red', 'navy', 'leaf']), 0, 0.06],
+    [2, 0.5, PIECE.toyBox('brown', 'honey'), 0, 0.06],
+    [2, a - 1.9, PIECE.crate('tan', SMALL.frame('pink')), 0, 0.06],
+    [0, (-b + 2.4) / 2 - 0.2, PIECE.sideTable('choc', SMALL.lamp('honey')), 0, 0.06],
+    [0, (b + 0.3) / 2, PIECE.trunk('teal', 'honey'), 0, 0.06],
   ],
   studio: (a, b) => [
     [2, -a + 0.7, PIECE.easel('white'), 0, 0.06],
@@ -1301,6 +1330,9 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.rug(0.62, 'orange', 'cream')],
     [2, a + C, PIECE.plant('terracotta'), 0, C],
     [0, b + C, PIECE.canvases(), 0, C - 0.2],
+    [0, (-b - 0.4) / 2, PIECE.easel('teal'), 0, 0.06],
+    [0, (b + 0.1) / 2, PIECE.plant('orange'), 0, 0.5],
+    [2, a - 1.75, PIECE.crate('teal', [...at(SMALL.jar('yellow'), [-0.15, 0, 0]), ...at(SMALL.jar('green'), [0.15, 0, 0])]), 0, 0.06],
   ],
   greenhouse: (a, b) => [
     [2, -a + 1.2, PIECE.planter(2.2), 0, 0.21],
@@ -1318,6 +1350,10 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.mat(1.0, 1.0, 'green', 'mint')],
     [2, a + C, PIECE.wateringCan('green'), 0, C],
     [0, b + C, PIECE.plant('terracotta', ['leaf', 'green'], 1.1), 0, C],
+    [0, (-b + 1.1) / 2, PIECE.plant('terracotta', ['green', 'leaf'], 1.0), 0, 0.5],
+    [0, (b + 0.6) / 2, PIECE.planter(1.0), 0, 0.21],
+    [2, (-a + 2.6) / 2, PIECE.cactus(), 0, 0.35],
+    [2, a - 1.7, PIECE.plant('white', ['leaf', 'green'], 0.9), 0, 0.5],
   ],
   beach: (a, b) => [
     [2, -a + 0.9, PIECE.surfboards(), 0, 0.06],
@@ -1335,6 +1371,10 @@ const LAYOUT = {
     [null, [a + C, b + C], PIECE.mat(1.1, 0.7, 'red', 'white')],
     [2, a + C, PIECE.umbrella('teal', 'yellow'), 0, C],
     [0, b + C, PIECE.sandcastle(), 0, C],
+    [0, (-b + 1.7) / 2, PIECE.surfboards(), 0, 0.06],
+    [0, (b + 0.6) / 2 - 0.1, PIECE.umbrella('yellow', 'white'), 0, 0.6],
+    [2, (-a + 1.2) / 2, PIECE.palm(), 0, 0.7],
+    [2, a - 1.7, PIECE.crate('sky', SMALL.bottle('teal')), 0, 0.06],
   ],
   treehouse: (a, b) => [
     [2, -a + 0.6, PIECE.ladder(), 0, 0.06],
@@ -1354,6 +1394,9 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('terracotta'), 0, C],
     [0, b + C, PIECE.beanbag('orange'), 0, C - 0.42],
     [2, -a + 2.0, PIECE.crate('tan', SMALL.jar('yellow')), 0, 0.06],
+    [0, (-b - 0.2) / 2, PIECE.bookcase(0.8, 'brown', ['red', 'leaf', 'honey', 'blue']), 0, 0.06],
+    [0, (b + 0.4) / 2, PIECE.beanbag('teal'), 0, 0.06],
+    [2, 0.6, PIECE.toyBox('leaf', 'honey'), 0, 0.06],
   ],
 };
 
