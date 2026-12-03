@@ -370,3 +370,20 @@ export function furniture(name, room) {
     default: return [];
   }
 }
+
+// ---- the decorated room (Work 17dec) ------------------------------------------------------------
+// The room's floor runs MARGIN cells past the play floor (the level's `grid`) on every side; the
+// walls stand at that outer edge. Things are only ever dealt on the play floor; the margin holds the
+// room's furniture and decoration.
+export const MARGIN = 1.5;
+
+// The room's decoration, one list of pieces per room: { parts, at: [x, y, z], turn, side }.
+// `at` is in floor cells from the middle of the play floor (the same frame js/render.js puts things
+// in: x across, y up, z toward the front); `turn` is radians about the up axis; `side` is the wall
+// the piece stands against or hangs on (0 the -x wall, 1 the +x wall, 2 the back -z wall, 3 the front
+// +z wall, as js/render.js numbers its walls), so it hides with that wall when the wall faces the
+// camera, or null for a piece that always shows. Pieces stay in the margin or on the walls, never
+// over the play floor. (Filled in by the decoration work; empty until then.)
+export function decor(roomKey, W, D) {
+  return [];
+}
