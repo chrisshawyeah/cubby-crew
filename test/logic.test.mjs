@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -221,17 +221,19 @@ function fewest(st) {
 
 test('once the room needs helpers, the lamp lights a pick that keeps to the fewest of them', () => {
   // A hasty player on the rooms with two tongs and a +1 mostly takes a thing that fits, else any
-  // free thing, by its own luck. On each of its first three boards that cannot be tidied without a
-  // helper, the pick the lamp lights, with the helper it spends, must leave a room that the fewest
+  // free thing, by its own luck, for as many picks as the room has things (in a room dug gently from
+  // the top, the boards that need a helper may come late). On each of its first three boards that
+  // cannot be tidied without a helper, the pick the lamp lights, with the helper it spends, must leave a room that the fewest
   // helpers still tidy. Searched with every helper at once, the old lamp spent more on 6 of these
   // plays (levels 9, 11 and 12), and on levels 10 and 12 in the review that found it.
   let checked = 0;
   const bad = [];
   for (const n of [9, 10, 11, 12]) {
+    const level = deal(LEVELS[n - 1]);
     for (let seed = 1; seed <= 20; seed++) {
       const r = rng(seed * 31 + n);
-      let st = start(deal(LEVELS[n - 1])), seen = 0;
-      for (let k = 0; k < 90 && !won(st) && seen < 3; k++) {
+      let st = start(level), seen = 0;
+      for (let k = 0; k < level.things.length && !won(st) && seen < 3; k++) {
         if (!solve(st, { limit: 60000 }).win) {
           const least = fewest(st);
           if (least === null) break;
@@ -279,10 +281,11 @@ test('the seed picker turns down a level it does not have, and reads --upto N as
 });
 
 test('the seed picker turns down flags and values it does not take, stops on a broken try, and writes only seeds it can place', () => {
-  // On a copy of the tool and the files it reads, so even a picker that writes when it should not
-  // leaves the real js/levels.js alone.
+  // On a copy of the tool and the files it reads (every tool, as the picker may use the others), so
+  // even a picker that writes when it should not leaves the real js/levels.js alone.
   const dir = mkdtempSync(join(tmpdir(), 'pick-seeds-'));
-  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', 'tools/players.mjs', 'tools/pick-seeds.mjs']) {
+  const tools = readdirSync(new URL('../tools/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => `tools/${f}`);
+  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', ...tools]) {
     mkdirSync(join(dir, dirname(f)), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(dir, f));
   }
@@ -385,8 +388,14 @@ test('a clean tidy is one with no helper at all', () => {
 });
 
 test('every line the planner finds wins when played through the rules, the quick plays too', () => {
-  // Boards along a hasty player's games on three levels; the planner searches each with the helpers
-  // left, and its line is played again here through pick() and widen(), as a player would.
+  // Boards along a hasty player's games on three levels, and on deep, crowded rooms of the test's own
+  // (so the quick plays, which only a search that runs out tries, are met whatever the levels
+  // become); the planner searches each with the helpers left, and its line is played again here
+  // through pick() and widen(), as a player would.
+  const deep = { name: 'Deep', kinds: ['rocket', 'car', 'teddy', 'crayon', 'gift', 'book', 'ball', 'block'], per: 6, size: [3, 4],
+    open: 3, basket: 5, grid: [11, 10], piles: 12, layers: 4, flip: 0.85, mess: 0.3, keep: [[0, 0], [1, 0]],
+    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, seed: 14 };
+  const rooms = [LEVELS[5], LEVELS[8], LEVELS[11], deep, { ...deep, seed: 15 }, { ...deep, flip: 0.8, seed: 22 }];
   const replay = (st, line) => {
     for (const m of line) {
       const r = m.slot ? widen(st) : pick(st, m.id, { tongs: !!m.tongs });
@@ -397,14 +406,14 @@ test('every line the planner finds wins when played through the rules, the quick
   };
   let wins = 0, quick = 0;
   const bad = [];
-  for (const n of [6, 9, 12]) {
+  for (const [n, spec] of rooms.entries()) {
     for (let seed = 1; seed <= 4; seed++) {
       const r = rng(seed * 101 + n);
-      let st = start(deal(LEVELS[n - 1]));
+      let st = start(deal(spec));
       for (let k = 0; k < 40 && !won(st); k++) {
         if (k % 10 === 0) {
           const res = solve(st, { tongs: helpersLeft(st, 'tongs'), slot: helpersLeft(st, 'slot'), limit: 8000, quick: true });
-          if (res.win) { wins++; if (res.rolls) quick++; if (!replay(st, res.line)) bad.push(`level ${n}, play ${seed}, pick ${k}`); }
+          if (res.win) { wins++; if (res.rolls) quick++; if (!replay(st, res.line)) bad.push(`${spec.name}, play ${seed}, pick ${k}`); }
         }
         const fr = freeThings(st), fit = fr.filter(id => fits(st, id));
         const pool = fit.length ? fit : basketFull(st) ? [] : fr;
