@@ -42,6 +42,23 @@ test('every thing keeps within its cell at every turn, stands on its floor, and 
   }
 });
 
+// Every thing is drawn about as finely as the others (the most detailed of the first kinds, the car,
+// is 2,336 triangles): a room deals many of each, so one heavy kind slows every room it is in.
+const triangles = parts => { const g = build(parts); const n = (g.index ? g.index.count : g.attributes.position.count) / 3; g.dispose(); return n; };
+test('every thing is about as detailed as the others: at most 2,400 triangles', () => {
+  for (const [kind, K] of Object.entries(KINDS)) {
+    const n = triangles(K.parts());
+    assert.ok(n <= 2400, `${kind}: ${n} triangles`);
+  }
+});
+
+// The levels need kinds of many colours: within a level no two share a main colour (test/levels.test.mjs).
+test('the kinds come in at least 12 main colours', () => {
+  const mains = new Set(Object.values(KINDS).map(K => K.main));
+  assert.ok(mains.size >= 12, `only ${mains.size}: ${[...mains].join(', ')}`);
+  for (const K of Object.values(KINDS)) assert.ok(COLORS[K.main], `${K.name}: main ${K.main} is not in the palette`);
+});
+
 test('every piece of furniture stands in the cells its rooms keep clear', () => {
   for (const spec of LEVELS) {
     const room = ROOMS[spec.room];
