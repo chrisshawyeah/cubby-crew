@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
 import { deal, needs, start, pick, widen, won } from '../js/logic.js';
-import { KINDS, ROOMS, partsBox } from '../js/models.js';
+import { KINDS, ROOMS, partsBox, decor } from '../js/models.js';
 import { cellPixels, LIFT, MIN_TAP, V } from '../js/view.js';
 import { measure, misses, pct } from '../tools/players.mjs';
 
@@ -46,7 +46,7 @@ const STAGES = { phone: [390, 511], laptop: [520, 432], 'short-laptop': [520, 28
 register('data:text/javascript,' + encodeURIComponent(`export const resolve = (s, c, next) => next(s === 'three' ? ${JSON.stringify(new URL('../vendor/three.module.js', import.meta.url).href)} : s, c);`));
 const THREE = await import('three');
 const { Stage, wallParts } = await import('../js/render.js');
-const { lights, OUTLINE } = await import('../js/toon.js');
+const { lights, OUTLINE, build } = await import('../js/toon.js');
 
 // A dealt room as js/render.js builds it on a canvas of w by h pixels, with its own camera, framing,
 // sun, materials and models; only the WebGL drawing is left out (Node has none), and nothing here needs it.
@@ -268,6 +268,38 @@ test('the rug lies flat on the floor, so things stand on it rather than in it', 
   for (const t of s.level.things.filter(t => s.y[t.id] === 0)) {
     p.setFromMatrixPosition((s.blobs.getMatrixAt(t.id, m), m));
     assert.ok(p.y > top && p.y <= top + 0.01, `the shadow under ${t.kind} ${t.id} is at ${p.y.toFixed(3)}, the floor's top at ${top.toFixed(3)}`);
+  }
+});
+
+// The room's decoration (js/models.js decor) is drawn where it says: a wall's pieces as one solid
+// inside that wall's group, so they hide with the wall when it would stand between the camera and
+// the room; the pieces with no wall in one solid in the room, always shown. Each solid's box is the
+// box of its pieces, each built on its own and put at its spot.
+test('the decoration stands where it says, a wall\'s pieces part of that wall, so they hide with it', () => {
+  const drawn = new THREE.Box3(), want = new THREE.Box3(), one = new THREE.Box3(), m = new THREE.Matrix4();
+  for (const spec of LEVELS) {
+    const s = room(spec, STAGES.phone), [W, D] = s.level.grid;
+    s.world.updateMatrixWorld(true);
+    const pieces = decor(spec.room, W, D), groups = [];
+    s.world.traverse(o => { if (o.userData.decor !== undefined) groups.push(o); });
+    const keys = new Set(pieces.map(p => p.side ?? 'free'));
+    assert.equal(groups.length, keys.size, `${spec.room}: ${groups.length} decoration solids for ${keys.size} walls and the room`);
+    for (const g of groups) {
+      const key = g.userData.decor, at = `${spec.room}, ${key === 'free' ? 'standing free' : `wall ${key}`}`;
+      assert.equal(g.parent, key === 'free' ? s.world : s.walls[key], `${at}: in the wrong group`);
+      want.makeEmpty();
+      for (const p of pieces.filter(p => (p.side ?? 'free') === key)) {
+        const geo = build(p.parts, p.turn || 0), a = p.at || [0, 0, 0];
+        geo.computeBoundingBox();
+        want.union(one.copy(geo.boundingBox).applyMatrix4(m.makeTranslation(a[0], a[1], a[2])));
+        geo.dispose();
+      }
+      want.applyMatrix4(s.world.matrixWorld);
+      drawn.setFromObject(g);
+      for (const k of ['min', 'max']) for (const ax of ['x', 'y', 'z']) {
+        assert.ok(Math.abs(drawn[k][ax] - want[k][ax]) < 1e-4, `${at}: drawn ${k} ${ax} ${drawn[k][ax].toFixed(3)}, its pieces' ${want[k][ax].toFixed(3)}`);
+      }
+    }
   }
 });
 

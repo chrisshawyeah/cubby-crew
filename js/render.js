@@ -143,6 +143,7 @@ export class Stage {
     }
     for (const [key, list] of sides) {
       const g = this.solidOf(merge(list));
+      g.userData.decor = key; // which wall it stands with, or 'free' (the tests find it by this)
       if (key === 'free') { this.world.add(g); continue; }
       // `at` is in the room's own frame; the wall's group stands out at the wall.
       const wall = this.walls[key];
