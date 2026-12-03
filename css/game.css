@@ -73,7 +73,7 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 }
 /* A hard room wears a red sticker on its name. */
 .badge {
-  position: absolute; top: -10px; right: -8px; transform: rotate(5deg); pointer-events: none; white-space: nowrap;
+  position: absolute; top: -3px; right: -6px; transform: rotate(5deg); pointer-events: none; white-space: nowrap;
   background: #d6392f; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; padding: 0 7px;
   border-radius: 10px; border: 2.5px solid var(--ink); box-shadow: 0 2px 0 var(--ink);
 }
