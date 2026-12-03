@@ -1182,6 +1182,23 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('yellow'), 0, C],
     [0, b + C, PIECE.beanbag('pink'), 0, C - 0.42],
   ],
+  kitchen: (a, b) => [
+    [2, -a + 1.5, PIECE.counter(2.8, 'teal', 'mint'), 0, 0.06],
+    [2, 0.9, PIECE.window(0.9, 'red'), 0, 0.01],
+    [2, a - 0.6, PIECE.fridge('white'), 0, 0.06],
+    [0, -C - b, PIECE.plant('yellow'), 0, C],
+    [0, -b + 0.7, PIECE.shelf(1.0, [SMALL.jar('red'), SMALL.jar('yellow'), SMALL.jar('teal'), SMALL.pot('terracotta')]), 1.0, 0.01],
+    [0, 0.1, PIECE.clock('red'), 1.1, 0.01],
+    [0, b - 0.9, PIECE.dresser(1.0, 'mint', 'white', [...at(SMALL.vase('yellow'), [-0.2, 0, 0]), ...at(SMALL.bottle('red'), [0.2, 0, 0])]), 0, 0.06],
+    [0, 0.1, PIECE.table('honey', 'red'), 0, 0.6],
+    [1, -b + 1.0, PIECE.stool('brown', 'red'), 0, 0.4],
+    [1, 0.3, PIECE.picture(0.5, 0.6, 'teal', 'cream', 'flower'), 1.0, 0.01],
+    [3, a - 1.0, PIECE.basket('honey', ['red', 'yellow', 'green']), 0, 0.45],
+    [null, [a + C, b + C], PIECE.mat(1.0, 1.0, 'red', 'white')],
+    [2, a + C, PIECE.plant('terracotta'), 0, C],
+    [0, b + C, PIECE.stool('brown', 'red'), 0, C],
+    [1, -b + 1.0, PIECE.pans(), 1.2, 0.01],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
