@@ -1284,6 +1284,23 @@ const LAYOUT = {
     [2, a + C, PIECE.plant('cream', ['green', 'leaf'], 0.8), 0, C],
     [0, b + C, PIECE.boxes(), 0, C - 0.35],
   ],
+  studio: (a, b) => [
+    [2, -a + 0.7, PIECE.easel('white'), 0, 0.06],
+    [2, -a + 1.9, PIECE.paintTable('tan'), 0, 0.06],
+    [2, 0.6, PIECE.window(1.2, 'orange'), 0, 0.01],
+    [2, a - 0.6, PIECE.canvases(), 0, 0.06],
+    [2, a - 0.6, PIECE.picture(0.55, 0.45, 'red', 'white', 'stripes'), 1.15, 0.01],
+    [0, -C - b, PIECE.plant('white'), 0, C],
+    [0, -b + 0.8, PIECE.picture(0.6, 0.6, 'blue', 'yellow', 'flower'), 1.0, 0.01],
+    [0, 0.1, PIECE.shelf(1.1, [SMALL.jar('red'), SMALL.jar('blue'), SMALL.jar('yellow'), SMALL.vase('green')]), 0.95, 0.01],
+    [0, 0.1, PIECE.stool('brown', 'orange'), 0, 0.45],
+    [0, b - 0.8, PIECE.picture(0.45, 0.55, 'teal', 'cream', 'dots'), 1.0, 0.01],
+    [1, 0, PIECE.paintTable('mint'), 0, 0.06],
+    [3, 0, PIECE.crate('orange', [...at(SMALL.jar('blue'), [-0.15, 0, 0]), ...at(SMALL.jar('red'), [0.15, 0, 0])]), 0, 0.06],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'orange', 'cream')],
+    [2, a + C, PIECE.plant('terracotta'), 0, C],
+    [0, b + C, PIECE.canvases(), 0, C - 0.2],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
