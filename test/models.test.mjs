@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
-import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox } from '../js/models.js';
+import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox, decor, MARGIN, WALL_TOP } from '../js/models.js';
 import { Fx } from '../js/fx.js';
 
 // js/toon.js imports three.js by its bare name, as the page's import map gives it; here that name
@@ -214,5 +214,54 @@ test('when the board jumps, the flights and rings go at once and no flight lands
     assert.equal(drawn.length, 1);
   } finally {
     delete globalThis.window;
+  }
+});
+
+// The room's decoration (js/models.js decor()): each room is a lived-in cartoon room for every play
+// floor the levels use, with all of it in the margin round the play floor or on the walls.
+const GRIDS = [[8, 8], [9, 9], [11, 10], [13, 12], [13, 13]];
+const placed = p => {
+  const b = partsBox(p.parts, p.turn);
+  return { x0: b.x0 + p.at[0], x1: b.x1 + p.at[0], y0: b.y0 + p.at[1], y1: b.y1 + p.at[1], z0: b.z0 + p.at[2], z1: b.z1 + p.at[2] };
+};
+
+test('every room has at least 8 pieces of decoration, each on a wall or always shown', () => {
+  for (const room of Object.keys(ROOMS)) for (const [W, D] of GRIDS) {
+    const pieces = decor(room, W, D);
+    assert.ok(pieces.length >= 8, `${room} ${W}x${D}: ${pieces.length} pieces`);
+    for (const [i, p] of pieces.entries()) {
+      assert.ok([0, 1, 2, 3, null].includes(p.side), `${room} piece ${i}: side ${p.side}`);
+      assert.ok(Array.isArray(p.parts) && p.parts.length, `${room} piece ${i}: no parts`);
+      assert.ok(p.at.length === 3 && p.at.every(Number.isFinite) && Number.isFinite(p.turn), `${room} piece ${i}: where`);
+    }
+    // most of it on the two walls the camera starts looking at
+    const back = pieces.filter(p => p.side === 0 || p.side === 2).length;
+    assert.ok(back >= pieces.length / 2, `${room} ${W}x${D}: only ${back} of ${pieces.length} on the back walls`);
+  }
+});
+
+test('the decoration stays in the margin or on its wall: never over the play floor, outside the walls or above them', () => {
+  const e = 0.005;
+  for (const room of Object.keys(ROOMS)) for (const [W, D] of GRIDS) {
+    const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN;
+    for (const [i, p] of decor(room, W, D).entries()) {
+      const b = placed(p), at = `${room} ${W}x${D} piece ${i} (side ${p.side})`;
+      assert.ok(b.y0 >= -0.01 && b.y1 <= WALL_TOP + 1e-9, `${at}: from ${b.y0.toFixed(3)} to ${b.y1.toFixed(3)} high`);
+      assert.ok(b.x0 >= -hx - e && b.x1 <= hx + e && b.z0 >= -hz - e && b.z1 <= hz + e, `${at}: through a wall`);
+      const over = b.x0 < W / 2 - e && b.x1 > -W / 2 + e && b.z0 < D / 2 - e && b.z1 > -D / 2 + e;
+      assert.ok(!over, `${at}: over the play floor (x ${b.x0.toFixed(2)} to ${b.x1.toFixed(2)}, z ${b.z0.toFixed(2)} to ${b.z1.toFixed(2)})`);
+      // a piece on a wall stands against that wall: its back within the margin of it
+      const gap = [b.x0 + hx, hx - b.x1, b.z0 + hz, hz - b.z1][p.side];
+      if (p.side !== null) assert.ok(gap <= MARGIN, `${at}: ${gap.toFixed(2)} from its wall`);
+      // a piece always shown lies flat (a rug): it hides nothing as the room turns
+      if (p.side === null) assert.ok(b.y1 <= 0.05, `${at}: shown always yet ${b.y1.toFixed(2)} high`);
+    }
+  }
+});
+
+test('a room\'s decoration costs at most 60,000 triangles', () => {
+  for (const room of Object.keys(ROOMS)) {
+    const n = decor(room, 13, 12).reduce((a, p) => a + triangles(p.parts), 0);
+    assert.ok(n <= 60000, `${room}: ${n} triangles`);
   }
 });

@@ -506,8 +506,672 @@ export const MARGIN = 1.5;
 // in: x across, y up, z toward the front); `turn` is radians about the up axis; `side` is the wall
 // the piece stands against or hangs on (0 the -x wall, 1 the +x wall, 2 the back -z wall, 3 the front
 // +z wall, as js/render.js numbers its walls), so it hides with that wall when the wall faces the
-// camera, or null for a piece that always shows. Pieces stay in the margin or on the walls, never
-// over the play floor. (Filled in by the decoration work; empty until then.)
+// camera, or null for a piece that always shows (only low rugs). Pieces stay in the margin or on the
+// walls, never over the play floor, and no higher than the wall (WALL_TOP).
+//
+// Each piece is drawn facing its wall's room side: x along the wall (its middle at 0), y up from the
+// floor (or from the height it hangs at), z out of the wall into the room (the wall's face at 0).
+// The camera starts looking at walls 0 and 2, so they and the corner between them hold the tall
+// furniture; walls 1 and 3 hold lower pieces, and every wall has something on it for when the room
+// turns.
+export const WALL_TOP = 1.5;
+const box = (w, h, d, c, x, y, z, r = 0.04) => P(['box', w, h, d, r], c, [x, y, z]);
+const ball = (r, c, x, y, z, k) => P(['ball', r], c, [x, y, z], null, k);
+const puck = (rt, rb, h, c, x, y, z, rot, rr = 0.02) => P(['puck', rt, rb, h, rr], c, [x, y, z], rot);
+const caps = (r, len, c, x, y, z, rot) => P(['caps', r, len], c, [x, y, z], rot);
+const feet = (w, d, h, c, z0 = 0) => [-1, 1].flatMap(sx => [-1, 1].map(sz => box(0.08, h, 0.08, c, sx * (w / 2 - 0.07), h / 2, z0 + d / 2 + sz * (d / 2 - 0.07), 0.03)));
+// Parts moved by [x, y, z] (to set a small piece on a bigger one).
+const at = (parts, [x, y, z]) => parts.map(p => ({ ...p, p: [p.p[0] + x, p.p[1] + y, p.p[2] + z] }));
+
+// Small things that stand on a shelf or a table, on its top at y 0.
+const SMALL = {
+  pot: c => [puck(0.07, 0.055, 0.1, c, 0, 0.05, 0), ...around(3, a => ball(0.07, 'leaf', Math.cos(a) * 0.03, 0.15, Math.sin(a) * 0.03, [0.6, 1.2, 0.6])), ball(0.06, 'green', 0, 0.19, 0, [0.7, 1.1, 0.7])],
+  jar: c => [puck(0.055, 0.055, 0.14, c, 0, 0.07, 0, null, 0.025), puck(0.045, 0.045, 0.03, 'white', 0, 0.155, 0)],
+  books: cs => cs.map((c, i) => box(0.06, 0.2 + (i % 2) * 0.04, 0.17, c, (i - (cs.length - 1) / 2) * 0.07, 0.1 + (i % 2) * 0.02, 0, 0.015)),
+  vase: c => [ball(0.07, c, 0, 0.07, 0), caps(0.025, 0.06, c, 0, 0.16, 0), ball(0.04, 'pink', -0.03, 0.24, 0), ball(0.04, 'yellow', 0.03, 0.26, 0.01)],
+  lamp: c => [puck(0.07, 0.08, 0.04, 'charcoal', 0, 0.02, 0), caps(0.02, 0.22, 'charcoal', 0, 0.18, 0), puck(0.08, 0.15, 0.16, c, 0, 0.36, 0)],
+  ball: c => [ball(0.09, c, 0, 0.09, 0), P(['ring', 0.089, 0.01], 'white', [0, 0.09, 0])],
+  bottle: c => [puck(0.045, 0.05, 0.16, c, 0, 0.08, 0, null, 0.02), puck(0.02, 0.02, 0.05, 'white', 0, 0.18, 0)],
+  frame: c => [box(0.18, 0.22, 0.03, c, 0, 0.11, -0.03, 0.012), box(0.13, 0.16, 0.035, 'sky', 0, 0.11, -0.03, 0.01)],
+};
+
+// The pieces, each in its own frame (above).
+const PIECE = {
+  // A window on the wall, with curtains, a rod and a sill, and a hill and a cloud outside. Hangs at
+  // y 0: its glass from 0.67 to 1.29 above the floor when hung at 0.
+  window(w, curtain, view = 'hill') {
+    const y = 0.98, h = 0.62;
+    const out = view === 'sea'
+      ? [box(w - 0.004, h * 0.38, 0.056, 'blue', 0, y - h * 0.31, 0.028, 0.01), ball(0.1, 'yellow', w * 0.25, y + h * 0.2, 0.06, [1, 1, 0.05])]
+      : view === 'leaves'
+        ? around(4, (a, i) => ball(0.13, i % 2 ? 'leaf' : 'green', Math.cos(a) * w * 0.26, y + Math.sin(a) * h * 0.22, 0.06, [1.3, 0.9, 0.05]))
+        : [P(['dome', w * 0.28, 0.2], 'green', [w * 0.18, y - h / 2 + 0.01, 0.06], null, [1, 1, 0.05]), ball(0.11, 'white', -w * 0.2, y + h * 0.2, 0.06, [1.7, 0.7, 0.05])];
+    return [
+      box(w, h, 0.05, '#a6e0ff', 0, y, 0.025, 0.01),
+      ...out,
+      ...[-1, 1].flatMap(s => [
+        box(w + 0.16, 0.08, 0.09, 'white', 0, y + s * (h / 2 + 0.04), 0.045, 0.03),
+        box(0.08, h, 0.09, 'white', s * (w / 2 + 0.04), y, 0.045, 0.03),
+      ]),
+      box(0.04, h, 0.08, 'white', 0, y, 0.04, 0.015),
+      box(w, 0.04, 0.08, 'white', 0, y, 0.04, 0.015),
+      box(w + 0.34, 0.06, 0.16, 'white', 0, y - h / 2 - 0.1, 0.08, 0.03),
+      ...[-1, 1].flatMap(s => [
+        box(0.22, h + 0.26, 0.05, curtain, s * (w / 2 + 0.12), y - 0.04, 0.125, 0.03),
+        ball(0.05, curtain, s * (w / 2 + 0.12), y - 0.1, 0.16, [1.7, 0.6, 0.6]),
+        ball(0.04, 'honey', s * (w / 2 + 0.33), y + h / 2 + 0.13, 0.12),
+      ]),
+      caps(0.025, w + 0.6, 'brown', 0, y + h / 2 + 0.13, 0.12, [0, 0, Q]),
+    ];
+  },
+  // A round window, as in an attic or a treehouse.
+  porthole(r, frame) {
+    return [
+      P(['ring', r, 0.05], frame, [0, 0, 0.05]),
+      puck(r, r, 0.06, '#a6e0ff', 0, 0, 0.03, [Q, 0, 0], 0.01),
+      box(0.04, r * 2, 0.08, frame, 0, 0, 0.05, 0.015),
+      box(r * 2, 0.04, 0.08, frame, 0, 0, 0.05, 0.015),
+    ];
+  },
+  // A framed picture, its middle at y 0.
+  picture(w, h, frame, bg, art) {
+    const iw = w - 0.12, ih = h - 0.12, z = 0.062;
+    const draw = {
+      sun: () => [P(['dome', iw * 0.42, ih * 0.42], 'green', [-iw * 0.06, -ih / 2 + 0.005, z], null, [1, 1, 0.08]), ball(Math.min(iw, ih) * 0.15, 'yellow', iw * 0.24, ih * 0.2, z, [1, 1, 0.12])],
+      flower: () => [box(0.03, ih * 0.5, 0.01, 'leaf', 0, -ih * 0.2, z, 0.005), ...around(5, a => ball(ih * 0.1, 'pink', Math.cos(a) * ih * 0.12, ih * 0.1 + Math.sin(a) * ih * 0.12, z, [1, 1, 0.12])), ball(ih * 0.08, 'yellow', 0, ih * 0.1, z + 0.004, [1, 1, 0.12])],
+      boat: () => [box(iw * 0.9, ih * 0.22, 0.01, 'blue', 0, -ih * 0.36, z, 0.005), box(iw * 0.4, ih * 0.1, 0.012, 'red', 0, -ih * 0.18, z + 0.002, 0.03), P(['cone', iw * 0.16, ih * 0.42], 'white', [0.02, ih * 0.1, z], null, [1, 1, 0.08])],
+      heart: () => [ball(iw * 0.16, 'red', -iw * 0.12, ih * 0.06, z, [1, 1, 0.1]), ball(iw * 0.16, 'red', iw * 0.12, ih * 0.06, z, [1, 1, 0.1]), P(['cone', iw * 0.27, ih * 0.36], 'red', [0, -ih * 0.16, z], [0, 0, Math.PI], [1, 1, 0.1])],
+      stripes: () => ['red', 'yellow', 'teal'].map((c, i) => box(iw * 0.8, ih * 0.16, 0.01, c, 0, (i - 1) * ih * 0.28, z, 0.005)),
+      dots: () => around(5, (a, i) => ball(Math.min(iw, ih) * 0.11, ['red', 'yellow', 'blue', 'green', 'orange'][i], Math.cos(a) * iw * 0.26, Math.sin(a) * ih * 0.26, z, [1, 1, 0.1])),
+      map: () => [ball(iw * 0.2, 'green', -iw * 0.12, ih * 0.08, z, [1.2, 0.8, 0.08]), ball(iw * 0.14, 'green', iw * 0.22, -ih * 0.18, z, [1, 0.8, 0.08]), ball(0.035, 'red', iw * 0.24, ih * 0.24, z + 0.004, [1, 1, 0.3])],
+    }[art]();
+    return [box(w, h, 0.05, frame, 0, 0, 0.025, 0.02), box(iw, ih, 0.055, bg, 0, 0, 0.0275, 0.01), ...draw];
+  },
+  // A round wall clock, its middle at y 0.
+  clock(c, r = 0.2) {
+    return [
+      puck(r, r, 0.06, c, 0, 0, 0.03, [Q, 0, 0], 0.025),
+      puck(r * 0.8, r * 0.8, 0.07, 'white', 0, 0, 0.035, [Q, 0, 0], 0.015),
+      box(0.025, r * 0.55, 0.02, 'black', 0, r * 0.22, 0.075, 0.01),
+      box(r * 0.4, 0.025, 0.02, 'black', r * 0.16, 0, 0.08, 0.01),
+      ball(0.022, 'black', 0, 0, 0.085),
+      ...around(4, a => ball(0.018, c, Math.cos(a) * r * 0.65, Math.sin(a) * r * 0.65, 0.072, [1, 1, 0.5])),
+    ];
+  },
+  // A shelf on the wall at y 0, things standing on it.
+  shelf(w, things, c = 'brown') {
+    const n = things.length;
+    return [
+      box(w, 0.05, 0.26, c, 0, 0, 0.13, 0.02),
+      ...[-1, 1].map(s => box(0.04, 0.16, 0.18, c, s * (w / 2 - 0.12), -0.1, 0.09, 0.015)),
+      ...things.flatMap((t, i) => at(t, [(i - (n - 1) / 2) * (w / n), 0.025, 0.14])),
+    ];
+  },
+  mirror(w, h, frame) {
+    return [
+      ball(0.5, frame, 0, 0, 0.025, [w, h, 0.05]),
+      ball(0.5, '#d8f1ff', 0, 0, 0.035, [w - 0.1, h - 0.1, 0.05]),
+      ball(0.06, 'white', -w * 0.18, h * 0.2, 0.06, [0.5, 1.5, 0.15]),
+    ];
+  },
+  // A row of little flags on a string, as on a party wall.
+  bunting(w, cs) {
+    const n = Math.max(4, Math.round(w / 0.3));
+    return [
+      caps(0.012, w, 'charcoal', 0, 0, 0.04, [0, 0, Q]),
+      ...Array.from({ length: n }, (_, i) => P(['cone', 0.09, 0.2], cs[i % cs.length], [(i - (n - 1) / 2) * (w / n), -0.1, 0.05], [0, 0, Math.PI], [1, 1, 0.15])),
+    ];
+  },
+  // Coat hooks on a board, with a coat and a hat.
+  hooks(cs) {
+    return [
+      box(0.9, 0.12, 0.05, 'brown', 0, 0, 0.025, 0.02),
+      ...[-0.3, 0, 0.3].map(x => ball(0.035, 'honey', x, 0, 0.08)),
+      box(0.26, 0.5, 0.1, cs[0], -0.3, -0.28, 0.1, 0.08),
+      P(['dome', 0.14, 0.12], cs[1], [0.3, -0.06, 0.17]),
+      caps(0.06, 0.4, cs[2] ?? cs[0], 0, -0.25, 0.08),
+    ];
+  },
+  bed(blanket, pillow, wood = 'brown') {
+    return [
+      ...feet(2.2, 1.12, 0.1, 'choc', 0.06),
+      box(2.2, 0.26, 1.12, wood, 0, 0.23, 0.62, 0.06),
+      box(2.06, 0.2, 1.04, 'white', 0, 0.44, 0.62, 0.08),
+      box(1.4, 0.22, 1.1, blanket, 0.33, 0.47, 0.62, 0.08),
+      box(0.14, 0.24, 1.12, 'white', -0.41, 0.48, 0.62, 0.06),
+      box(0.42, 0.16, 0.7, pillow, -0.78, 0.6, 0.62, 0.07),
+      ball(0.1, 'yellow', 0.55, 0.62, 0.62, [1, 0.5, 1]),
+      box(0.14, 0.96, 1.16, wood, -1.12, 0.48, 0.62, 0.06),
+      box(0.12, 0.62, 1.16, wood, 1.12, 0.31, 0.62, 0.05),
+      ...[0.06, 1.18].flatMap(z => [ball(0.075, 'honey', -1.12, 0.98, z), ball(0.065, 'honey', 1.12, 0.64, z)]),
+    ];
+  },
+  wardrobe(w, body, door) {
+    return [
+      ...feet(w, 0.56, 0.06, 'choc', 0.02),
+      box(w, 1.24, 0.56, body, 0, 0.68, 0.3, 0.06),
+      box(w + 0.08, 0.08, 0.62, door, 0, 1.33, 0.3, 0.03),
+      ...[-1, 1].flatMap(s => [
+        box(w / 2 - 0.06, 1.08, 0.04, door, s * (w / 4), 0.68, 0.595, 0.03),
+        ball(0.035, 'honey', s * 0.07, 0.72, 0.63),
+      ]),
+      puck(0.15, 0.15, 0.1, 'pink', -w * 0.2, 1.42, 0.3, null, 0.03),
+      box(0.3, 0.06, 0.32, 'sky', w * 0.22, 1.4, 0.3, 0.025),
+    ];
+  },
+  bookcase(w, wood, cs = ['red', 'blue', 'yellow', 'green', 'purple', 'orange', 'teal']) {
+    const books = [];
+    for (const [k, y] of [0.07, 0.46, 0.85].entries()) {
+      let x = -w / 2 + 0.1;
+      for (let i = 0; x < w / 2 - 0.2 && i < 6; i++) {
+        const bw = 0.07 + ((i + k) % 3) * 0.015, bh = 0.24 + ((i * 2 + k) % 3) * 0.04;
+        if ((i + k) % 4 === 3) { x += 0.08; continue; }
+        books.push(box(bw, bh, 0.24, cs[(i + k * 3) % cs.length], x + bw / 2, y + bh / 2, 0.2, 0.015));
+        x += bw + 0.012;
+      }
+    }
+    return [
+      ...[-1, 1].map(s => box(0.06, 1.24, 0.36, wood, s * (w / 2 - 0.03), 0.62, 0.18, 0.025)),
+      box(w - 0.04, 1.2, 0.04, shadeHex(wood), 0, 0.62, 0.025, 0.015),
+      ...[0.045, 0.44, 0.83, 1.22].map(y => box(w - 0.1, 0.05, 0.34, wood, 0, y, 0.18, 0.015)),
+      ...books,
+      ...at(SMALL.jar('terracotta'), [w * 0.25, 1.245, 0.18]),
+    ];
+  },
+  dresser(w, body, front, top = []) {
+    return [
+      ...feet(w, 0.46, 0.06, 'choc', 0.02),
+      box(w, 0.64, 0.46, body, 0, 0.38, 0.25, 0.05),
+      ...[0.2, 0.39, 0.58].flatMap(y => [box(w - 0.12, 0.15, 0.04, front, 0, y, 0.49, 0.03), ball(0.03, 'honey', 0, y, 0.52)]),
+      ...at(top, [0, 0.7, 0.25]),
+    ];
+  },
+  sofa(w, c, cushion, pillows = ['yellow', 'pink']) {
+    return [
+      ...feet(w - 0.1, 0.78, 0.08, 'choc', 0.04),
+      box(w, 0.3, 0.82, c, 0, 0.23, 0.45, 0.08),
+      box(w - 0.1, 0.46, 0.24, c, 0, 0.56, 0.16, 0.1),
+      ...[-1, 1].flatMap(s => [
+        box(0.2, 0.52, 0.84, c, s * (w / 2 - 0.1), 0.38, 0.45, 0.09),
+        box(w / 2 - 0.24, 0.14, 0.6, cushion, s * (w / 4 - 0.02), 0.44, 0.52, 0.06),
+      ]),
+      ...pillows.map((p, i) => ball(0.15, p, (i ? 1 : -1) * (w / 2 - 0.38), 0.62, 0.33, [1, 1, 0.5])),
+    ];
+  },
+  armchair(c, cushion) { return PIECE.sofa(0.92, c, cushion, ['white']); },
+  floorLamp(shade, z = 0.35) {
+    return [
+      puck(0.17, 0.19, 0.05, 'charcoal', 0, 0.025, z, null, 0.02),
+      caps(0.025, 1.0, 'charcoal', 0, 0.58, z),
+      puck(0.14, 0.24, 0.26, shade, 0, 1.18, z, null, 0.03),
+      ball(0.03, 'honey', 0, 1.35, z),
+    ];
+  },
+  // A big plant in a pot, standing on its own (its middle at x 0, z 0).
+  plant(pot = 'terracotta', leaves = ['leaf', 'green'], tall = 1.0) {
+    return [
+      puck(0.24, 0.18, 0.38, pot, 0, 0.19, 0, null, 0.05),
+      puck(0.26, 0.26, 0.08, pot, 0, 0.38, 0, null, 0.03),
+      puck(0.21, 0.21, 0.03, 'choc', 0, 0.42, 0, null, 0.01),
+      ...around(6, (a, i) => P(['ball', 0.32], leaves[i % 2], [Math.cos(a) * 0.17, 0.42 + tall * 0.36, Math.sin(a) * 0.17], [0, Math.PI - a, 0.55], [0.36, tall, 0.5])),
+      P(['ball', 0.3], leaves[1], [0, 0.42 + tall * 0.42, 0], null, [0.36, tall, 0.45]),
+    ];
+  },
+  sideTable(c, top = []) {
+    return [
+      puck(0.24, 0.24, 0.05, c, 0, 0.5, 0.3, null, 0.02),
+      caps(0.035, 0.42, c, 0, 0.27, 0.3),
+      puck(0.14, 0.16, 0.04, c, 0, 0.02, 0.3, null, 0.015),
+      ...at(top, [0, 0.525, 0.3]),
+    ];
+  },
+  // A low chest or box against a wall: toys, logs, laundry.
+  toyBox(c, lid, peeks = []) {
+    return [
+      box(0.9, 0.46, 0.56, c, 0, 0.24, 0.3, 0.06),
+      box(0.94, 0.1, 0.6, lid, 0, 0.5, 0.3, 0.04),
+      ball(0.06, 'white', -0.22, 0.26, 0.58, [1, 1, 0.35]), ball(0.05, 'yellow', 0.2, 0.3, 0.58, [1, 1, 0.35]),
+      ...at(peeks, [0, 0.55, 0.3]),
+    ];
+  },
+  beanbag(c) { return [ball(0.38, c, 0, 0.3, 0.42, [1.1, 0.8, 1]), ball(0.22, c, 0, 0.56, 0.28, [1.2, 0.8, 0.8])]; },
+  // A low round rug, flat on the floor (its middle at 0).
+  rug(r, outer, inner) { return [puck(r, r, 0.024, outer, 0, 0.012, 0, null, 0.01), puck(r * 0.72, r * 0.72, 0.028, inner, 0, 0.014, 0, null, 0.01), puck(r * 0.4, r * 0.4, 0.032, outer, 0, 0.016, 0, null, 0.01)]; },
+  mat(w, d, outer, inner) { return [box(w, 0.024, d, outer, 0, 0.012, 0, 0.012), box(w - 0.2, 0.028, d - 0.2, inner, 0, 0.014, 0, 0.012)]; },
+  // Kitchen
+  counter(len, top, door) {
+    const n = Math.max(2, Math.floor(len / 0.55));
+    return [
+      box(len - 0.06, 0.08, 0.56, 'choc', 0, 0.04, 0.3, 0.02),
+      box(len, 0.72, 0.62, 'white', 0, 0.44, 0.32, 0.04),
+      box(len + 0.06, 0.08, 0.68, top, 0, 0.84, 0.34, 0.03),
+      ...Array.from({ length: n }, (_, i) => [box(len / n - 0.08, 0.6, 0.04, door, (i - (n - 1) / 2) * (len / n), 0.44, 0.645, 0.03), ball(0.03, 'charcoal', (i - (n - 1) / 2) * (len / n) + (i % 2 ? -1 : 1) * (len / n / 2 - 0.12), 0.62, 0.67)]).flat(),
+      // a sink with its tap, and a hob with a red kettle on its front ring
+      box(0.52, 0.03, 0.4, 'grey', -len * 0.22, 0.885, 0.36, 0.012),
+      caps(0.025, 0.22, 'grey', -len * 0.22, 0.98, 0.12), caps(0.025, 0.14, 'grey', -len * 0.22, 1.09, 0.19, [Q, 0, 0]),
+      ...[-1, 1].flatMap(s => [puck(0.1, 0.1, 0.03, 'charcoal', len * 0.26 + s * 0.14, 0.895, 0.24), puck(0.08, 0.08, 0.03, 'charcoal', len * 0.26 + s * 0.14, 0.895, 0.48)]),
+      ball(0.15, 'red', len * 0.26 - 0.14, 1.03, 0.48, [1, 0.85, 1]), ball(0.035, 'charcoal', len * 0.26 - 0.14, 1.17, 0.48),
+      P(['cone', 0.04, 0.14], 'red', [len * 0.26 - 0.01, 1.05, 0.48], [0, 0, -1.0]),
+      // wall cupboards above
+      box(len * 0.42, 0.3, 0.24, 'white', len * 0.24, 1.3, 0.12, 0.04),
+      ...[-1, 1].map(s => box(len * 0.21 - 0.06, 0.24, 0.03, door, len * 0.24 + s * len * 0.105, 1.3, 0.255, 0.02)),
+    ];
+  },
+  // A rail of pans and a ladle, on the wall at y 0.
+  pans() {
+    return [
+      caps(0.02, 0.9, 'grey', 0, 0, 0.06, [0, 0, Q]),
+      ...[['red', -0.3, 0.13], ['teal', 0.02, 0.11], ['orange', 0.3, 0.09]].flatMap(([c, x, r]) => [
+        caps(0.018, 0.14, 'charcoal', x, -0.1, 0.08),
+        puck(r, r, 0.05, c, x, -0.2 - r, 0.07, [Q, 0, 0], 0.02),
+      ]),
+    ];
+  },
+  fridge(c) {
+    return [
+      box(0.78, 1.36, 0.66, c, 0, 0.72, 0.35, 0.09),
+      box(0.72, 0.4, 0.04, c, 0, 1.15, 0.69, 0.04),
+      box(0.72, 0.82, 0.04, c, 0, 0.5, 0.69, 0.04),
+      caps(0.025, 0.24, 'grey', 0.28, 1.12, 0.73), caps(0.025, 0.4, 'grey', 0.28, 0.66, 0.73),
+      ...[['red', -0.2, 1.2], ['yellow', -0.05, 1.08], ['blue', -0.18, 0.7]].map(([c2, x, y]) => ball(0.04, c2, x, y, 0.715, [1, 1, 0.5])),
+      box(0.22, 0.28, 0.012, 'white', -0.1, 0.78, 0.716, 0.005),
+      box(0.12, 0.1, 0.004, 'pink', -0.1, 0.8, 0.723, 0.002),
+    ];
+  },
+  table(c, cloth) {
+    return [
+      puck(0.4, 0.4, 0.05, c, 0, 0.66, 0, null, 0.02),
+      puck(0.42, 0.42, 0.02, cloth, 0, 0.695, 0, null, 0.008),
+      caps(0.05, 0.56, c, 0, 0.34, 0),
+      puck(0.2, 0.22, 0.04, c, 0, 0.02, 0, null, 0.015),
+      ...at(SMALL.vase('sky'), [0.05, 0.705, 0]),
+    ];
+  },
+  stool(c, seat) {
+    return [
+      ...around(3, a => caps(0.025, 0.46, c, Math.cos(a) * 0.12, 0.25, Math.sin(a) * 0.12, [-Math.sin(a) * 0.15, 0, Math.cos(a) * 0.15])),
+      puck(0.17, 0.16, 0.07, seat, 0, 0.5, 0, null, 0.03),
+    ];
+  },
+  // Bathroom
+  tub(trim) {
+    return [
+      box(1.9, 0.54, 0.92, 'white', 0, 0.36, 0.5, 0.22),
+      box(1.74, 0.05, 0.76, 'sky', 0, 0.6, 0.5, 0.02),
+      ...[[-0.5, 0.34, 0.12], [-0.3, 0.6, 0.1], [0.2, 0.42, 0.13], [0.5, 0.65, 0.09]].map(([x, z, r]) => ball(r, 'white', x, 0.64, z)),
+      ...[-0.75, 0.75].flatMap(x => [0.14, 0.86].map(z => ball(0.07, 'honey', x, 0.07, z))),
+      caps(0.035, 0.26, 'grey', -0.82, 0.82, 0.1), caps(0.03, 0.14, 'grey', -0.82, 0.94, 0.17, [Q, 0, 0]),
+      ball(0.07, 'yellow', 0.35, 0.68, 0.45), ball(0.05, 'yellow', 0.42, 0.75, 0.45), ball(0.025, 'orange', 0.47, 0.75, 0.45, [1.4, 0.6, 1]),
+      box(1.9, 0.06, 0.94, trim, 0, 0.65, 0.5, 0.03),
+    ];
+  },
+  toilet() {
+    return [
+      puck(0.16, 0.13, 0.36, 'white', 0, 0.18, 0.4, null, 0.05),
+      ball(0.22, 'white', 0, 0.4, 0.42, [0.9, 0.35, 1.1]),
+      ball(0.2, 'sky', 0, 0.46, 0.42, [0.85, 0.12, 1.05]),
+      box(0.46, 0.4, 0.2, 'white', 0, 0.68, 0.12, 0.07),
+      box(0.5, 0.06, 0.24, 'white', 0, 0.9, 0.12, 0.03),
+      box(0.08, 0.04, 0.03, 'grey', 0.14, 0.8, 0.235, 0.012),
+    ];
+  },
+  basin(trim) {
+    return [
+      caps(0.09, 0.5, 'white', 0, 0.35, 0.28),
+      puck(0.26, 0.18, 0.18, 'white', 0, 0.78, 0.3, null, 0.06),
+      puck(0.2, 0.2, 0.03, 'sky', 0, 0.865, 0.3, null, 0.01),
+      caps(0.022, 0.16, 'grey', 0, 0.95, 0.1), caps(0.02, 0.1, 'grey', 0, 1.02, 0.15, [Q, 0, 0]),
+      ...at(SMALL.bottle(trim), [0.16, 0.87, 0.12]),
+    ];
+  },
+  towels(cs) {
+    return [
+      caps(0.022, 0.86, 'grey', 0, 0, 0.08, [0, 0, Q]),
+      ...cs.map((c, i) => box(0.26, 0.44, 0.06, c, (i - (cs.length - 1) / 2) * 0.3, -0.2, 0.09, 0.04)),
+    ];
+  },
+  // Study
+  desk(top, leg, things) {
+    return [
+      box(1.6, 0.08, 0.7, top, 0, 0.76, 0.38, 0.03),
+      ...feet(1.6, 0.7, 0.72, leg, 0.03),
+      box(0.42, 0.42, 0.62, top, 0.52, 0.5, 0.38, 0.04),
+      ...[0.4, 0.6].map(y => ball(0.03, 'honey', 0.52, y, 0.7)),
+      // a screen and a mug
+      box(0.56, 0.36, 0.05, 'charcoal', -0.22, 1.1, 0.2, 0.03),
+      box(0.48, 0.28, 0.055, 'sky', -0.22, 1.1, 0.2, 0.015),
+      caps(0.03, 0.12, 'charcoal', -0.22, 0.88, 0.2),
+      box(0.4, 0.03, 0.16, 'grey', -0.22, 0.815, 0.5, 0.012),
+      ...at(things, [0.5, 0.8, 0.3]),
+      // the chair in front
+      box(0.48, 0.07, 0.46, 'red', -0.2, 0.46, 1.0, 0.03),
+      box(0.46, 0.4, 0.07, 'red', -0.2, 0.72, 1.2, 0.03),
+      caps(0.03, 0.4, 'charcoal', -0.2, 0.25, 1.0),
+      puck(0.2, 0.2, 0.04, 'charcoal', -0.2, 0.025, 1.0, null, 0.015),
+    ];
+  },
+  globe(stand) {
+    return [
+      puck(0.14, 0.16, 0.05, stand, 0, 0.025, 0.3, null, 0.02), caps(0.025, 0.2, stand, 0, 0.16, 0.3),
+      ball(0.2, 'blue', 0, 0.46, 0.3),
+      ball(0.1, 'green', 0.06, 0.52, 0.42, [1.2, 0.9, 0.6]), ball(0.08, 'green', -0.1, 0.4, 0.4, [1, 1.1, 0.6]),
+      P(['ring', 0.23, 0.018], stand, [0, 0.46, 0.3], [0, Q, 0.4]),
+    ];
+  },
+  // Garage
+  workbench(top, things) {
+    return [
+      box(2.0, 0.1, 0.72, top, 0, 0.7, 0.4, 0.03),
+      ...feet(2.0, 0.72, 0.66, 'charcoal', 0.04),
+      box(1.9, 0.05, 0.62, 'tan', 0, 0.22, 0.4, 0.02),
+      // a red toolbox, a blue can and a vice
+      box(0.46, 0.22, 0.26, 'red', -0.5, 0.86, 0.4, 0.05), caps(0.02, 0.24, 'charcoal', -0.5, 1.0, 0.4, [0, 0, Q]),
+      puck(0.1, 0.1, 0.2, 'blue', 0.35, 0.85, 0.36), puck(0.06, 0.06, 0.03, 'grey', 0.35, 0.965, 0.36),
+      box(0.18, 0.12, 0.14, 'charcoal', 0.8, 0.81, 0.62, 0.03),
+      puck(0.14, 0.12, 0.2, 'yellow', -0.6, 0.35, 0.4, null, 0.04), puck(0.12, 0.12, 0.2, 'green', 0.1, 0.35, 0.4, null, 0.04),
+      ...at(things, [0, 0.75, 0.4]),
+    ];
+  },
+  pegboard(w) {
+    return [
+      box(w, 0.6, 0.04, 'tan', 0, 0, 0.02, 0.02),
+      // a hammer, a saw, a spanner and pliers
+      caps(0.025, 0.36, 'brown', -w * 0.32, -0.04, 0.06), box(0.16, 0.06, 0.06, 'grey', -w * 0.32, 0.16, 0.06, 0.02),
+      box(0.36, 0.14, 0.02, 'grey', -w * 0.06, 0.08, 0.055, 0.01), box(0.1, 0.12, 0.05, 'red', -w * 0.06 - 0.22, 0.08, 0.06, 0.02),
+      caps(0.022, 0.3, 'blue', w * 0.16, -0.06, 0.06), P(['ring', 0.04, 0.02], 'blue', [w * 0.16, 0.12, 0.06]),
+      caps(0.02, 0.26, 'red', w * 0.34 - 0.04, -0.06, 0.06, [0, 0, 0.2]), caps(0.02, 0.26, 'red', w * 0.34 + 0.04, -0.06, 0.06, [0, 0, -0.2]),
+    ];
+  },
+  tyres(n = 3) {
+    return Array.from({ length: n }, (_, i) => [P(['ring', 0.26, 0.11], 'charcoal', [0, 0.11 + i * 0.22, 0], [Q, 0, 0]), puck(0.16, 0.16, 0.12, 'grey', 0, 0.11 + i * 0.22, 0, null, 0.02)]).flat();
+  },
+  toolChest(c) {
+    return [
+      box(0.7, 0.86, 0.48, c, 0, 0.47, 0.26, 0.05),
+      ...[0.2, 0.38, 0.56, 0.74].map(y => box(0.62, 0.14, 0.03, shadeHex(COLORS[c] || c, 1.2), 0, y, 0.515, 0.02)),
+      ...[0.2, 0.38, 0.56, 0.74].map(y => box(0.3, 0.03, 0.03, 'grey', 0, y + 0.03, 0.54, 0.012)),
+      ...[-0.25, 0.25].flatMap(x => [0.06, 0.46].map(z => ball(0.05, 'charcoal', x, 0.05, z))),
+    ];
+  },
+  bike(c) {
+    return [
+      ...[-0.42, 0.42].flatMap(x => [P(['ring', 0.28, 0.035], 'charcoal', [x, 0.31, 0.3]), ball(0.04, 'grey', x, 0.31, 0.3)]),
+      caps(0.03, 0.56, c, -0.06, 0.48, 0.3, [0, 0, -1.2]), caps(0.03, 0.46, c, 0.2, 0.48, 0.3, [0, 0, 0.55]),
+      caps(0.03, 0.42, c, -0.22, 0.4, 0.3, [0, 0, 0.5]),
+      box(0.2, 0.05, 0.1, 'charcoal', -0.2, 0.68, 0.3, 0.025),
+      caps(0.025, 0.3, 'charcoal', 0.36, 0.76, 0.3, [Q, 0, 0]),
+    ];
+  },
+  cone() { return [box(0.36, 0.04, 0.36, 'orange', 0, 0.02, 0, 0.015), P(['cone', 0.14, 0.5], 'orange', [0, 0.27, 0]), puck(0.1, 0.1, 0.07, 'white', 0, 0.28, 0, null, 0.01)]; },
+  // Laundry
+  washer(trim, dryer) {
+    return [
+      box(0.84, 0.86, 0.72, 'white', 0, 0.45, 0.38, 0.09),
+      puck(0.27, 0.27, 0.06, 'grey', 0, 0.4, 0.74, [Q, 0, 0], 0.03),
+      puck(0.2, 0.2, 0.07, dryer ? 'cream' : 'sky', 0, 0.4, 0.745, [Q, 0, 0], 0.03),
+      box(0.76, 0.12, 0.04, trim, 0, 0.8, 0.74, 0.02),
+      ball(0.035, 'yellow', 0.26, 0.8, 0.76), ball(0.035, 'mint', 0.14, 0.8, 0.76),
+      ...(dryer ? [ball(0.09, 'pink', -0.05, 0.38, 0.72, [1.2, 0.8, 0.5])] : [ball(0.06, 'white', 0.06, 0.45, 0.74, [1, 1, 0.4]), ball(0.04, 'white', -0.06, 0.36, 0.74, [1, 1, 0.4])]),
+    ];
+  },
+  basket(c, clothes) {
+    return [
+      puck(0.3, 0.24, 0.4, c, 0, 0.2, 0, null, 0.06),
+      P(['ring', 0.3, 0.03], shadeHex(COLORS[c] || c, 0.85), [0, 0.4, 0], [Q, 0, 0]),
+      ...clothes.map((cl, i) => ball(0.14, cl, (i - 1) * 0.12, 0.43 + (i % 2) * 0.04, (i % 2 ? 0.06 : -0.06), [1.2, 0.6, 1])),
+    ];
+  },
+  // A clothes line with socks and a shirt pegged on it, on the wall at y 0.
+  line(w, cs) {
+    return [
+      caps(0.01, w, 'charcoal', 0, 0, 0.06, [0, 0, Q]),
+      ...[-1, 1].map(s => ball(0.03, 'brown', s * w / 2, 0, 0.04)),
+      ...cs.map((c, i) => i % 2
+        ? box(0.28, 0.3, 0.04, c, (i - (cs.length - 1) / 2) * (w / cs.length), -0.16, 0.07, 0.04)
+        : caps(0.06, 0.18, c, (i - (cs.length - 1) / 2) * (w / cs.length), -0.15, 0.07)),
+    ];
+  },
+  ironingBoard() {
+    return [
+      caps(0.022, 0.9, 'grey', -0.1, 0.4, 0.4, [0, 0, 0.7]), caps(0.022, 0.9, 'grey', 0.1, 0.4, 0.4, [0, 0, -0.7]),
+      ball(0.5, 'sky', 0, 0.74, 0.4, [1.6, 0.06, 0.4]),
+      box(0.2, 0.08, 0.12, 'red', 0.4, 0.81, 0.4, 0.04), caps(0.02, 0.12, 'charcoal', 0.4, 0.88, 0.4, [0, 0, Q]),
+    ];
+  },
+  // Attic
+  trunk(wood, band) {
+    return [
+      box(1.0, 0.5, 0.62, wood, 0, 0.25, 0.34, 0.07),
+      box(1.02, 0.22, 0.64, shadeHex(COLORS[wood] || wood, 1.15), 0, 0.6, 0.34, 0.1),
+      ...[-0.3, 0.3].map(x => box(0.08, 0.76, 0.66, band, x, 0.38, 0.34, 0.02)),
+      box(0.12, 0.14, 0.04, 'yellow', 0, 0.48, 0.67, 0.02),
+    ];
+  },
+  boxes() {
+    return [
+      box(0.6, 0.44, 0.5, 'tan', -0.1, 0.22, 0.3, 0.03), box(0.5, 0.04, 0.505, 'honey', -0.1, 0.42, 0.3, 0.01),
+      box(0.44, 0.36, 0.4, 'tan', 0.0, 0.62, 0.28, 0.03),
+      box(0.3, 0.26, 0.3, 'cream', 0.32, 0.13, 0.45, 0.03),
+    ];
+  },
+  rockingHorse(c) {
+    return [
+      ...[0.2, 0.5].map(z => ball(0.5, 'red', 0, 0.13, z, [1.1, 0.26, 0.06])),
+      ...[-1, 1].flatMap(sx => [0.2, 0.5].map(z => caps(0.035, 0.2, c, sx * 0.2, 0.3, z))),
+      ball(0.22, c, 0, 0.5, 0.35, [1.4, 0.8, 0.75]),
+      caps(0.07, 0.2, c, 0.26, 0.68, 0.35, [0, 0, -0.5]),
+      ball(0.1, c, 0.36, 0.84, 0.35, [1.4, 0.8, 0.7]),
+      ball(0.06, 'brown', 0.22, 0.78, 0.35, [1, 1.6, 0.8]),
+      box(0.2, 0.05, 0.3, 'red', -0.02, 0.665, 0.35, 0.02),
+      caps(0.04, 0.14, 'brown', -0.34, 0.56, 0.35, [0, 0, 0.9]),
+      ...[-1, 1].map(s => ball(0.022, 'black', 0.4, 0.88, 0.35 + s * 0.06)),
+    ];
+  },
+  dressForm(c) {
+    return [
+      puck(0.14, 0.17, 0.04, 'choc', 0, 0.02, 0.3), caps(0.025, 0.5, 'choc', 0, 0.3, 0.3),
+      ball(0.2, c, 0, 0.72, 0.3, [1, 1.3, 0.8]), puck(0.08, 0.06, 0.08, c, 0, 1.0, 0.3), ball(0.05, 'choc', 0, 1.08, 0.3),
+      puck(0.26, 0.17, 0.26, shadeHex(COLORS[c] || c, 0.85), 0, 0.5, 0.3, null, 0.04),
+    ];
+  },
+  // Studio
+  easel(canvas) {
+    return [
+      caps(0.03, 1.2, 'brown', -0.24, 0.64, 0.45, [0.12, 0, 0.12]), caps(0.03, 1.2, 'brown', 0.24, 0.64, 0.45, [0.12, 0, -0.12]),
+      caps(0.03, 1.2, 'brown', 0, 0.63, 0.2, [-0.22, 0, 0]),
+      box(0.74, 0.04, 0.12, 'brown', 0, 0.62, 0.55, 0.02),
+      box(0.7, 0.56, 0.05, canvas, 0, 0.94, 0.5, 0.02),
+      ball(0.1, 'sky', -0.14, 1.02, 0.53, [1.3, 1, 0.25]), ball(0.09, 'pink', 0.1, 0.9, 0.53, [1.4, 1, 0.25]), ball(0.07, 'yellow', 0, 1.12, 0.53, [1.3, 1, 0.25]),
+    ];
+  },
+  paintTable(top) {
+    return [
+      box(0.9, 0.06, 0.5, top, 0, 0.58, 0.3, 0.025),
+      ...feet(0.9, 0.5, 0.55, 'brown', 0.05),
+      ...['red', 'blue', 'yellow', 'green'].map((c, i) => puck(0.06, 0.06, 0.12, c, -0.3 + i * 0.2, 0.67, 0.24, null, 0.02)),
+      ball(0.16, 'cream', 0.1, 0.62, 0.42, [1.3, 0.12, 1]),
+      ...['red', 'blue', 'yellow'].map((c, i) => ball(0.03, c, 0.02 + i * 0.07, 0.64, 0.42 + (i % 2) * 0.05)),
+    ];
+  },
+  canvases() {
+    return [
+      box(0.6, 0.76, 0.04, 'white', 0, 0.38, 0.12, 0.02),
+      box(0.5, 0.6, 0.04, 'sky', 0.1, 0.3, 0.2, 0.02),
+      box(0.42, 0.46, 0.04, 'peach', -0.12, 0.23, 0.28, 0.02),
+      ball(0.08, 'yellow', -0.12, 0.28, 0.305, [1, 1, 0.15]),
+    ].map((p, i) => i < 3 ? { ...p, r: [-0.12, 0, 0] } : p);
+  },
+  // Greenhouse
+  planter(len) {
+    const n = Math.max(2, Math.floor(len / 0.5));
+    return [
+      box(len, 0.42, 0.7, 'terracotta', 0, 0.21, 0.38, 0.06),
+      box(len - 0.1, 0.05, 0.6, 'choc', 0, 0.43, 0.38, 0.02),
+      ...Array.from({ length: n }, (_, i) => {
+        const x = (i - (n - 1) / 2) * (len / n);
+        return [
+          ...around(4, a => P(['ball', 0.2], i % 2 ? 'leaf' : 'green', [x + Math.cos(a) * 0.08, 0.62, 0.38 + Math.sin(a) * 0.08], [0, Math.PI - a, 0.6], [0.4, 1, 0.55])),
+          ball(0.08, ['pink', 'yellow', 'red', 'orange'][i % 4], x, 0.82, 0.38),
+        ];
+      }).flat(),
+    ];
+  },
+  plantShelf(w) {
+    return [
+      ...[-1, 1].map(s => box(0.05, 1.2, 0.4, 'brown', s * (w / 2 - 0.025), 0.6, 0.22, 0.02)),
+      ...[0.3, 0.72].map(y => box(w, 0.05, 0.42, 'tan', 0, y, 0.22, 0.02)),
+      ...[[-0.3, 0.325, 'terracotta'], [0.05, 0.325, 'sky'], [0.32, 0.325, 'terracotta'], [-0.2, 0.745, 'cream'], [0.2, 0.745, 'terracotta']].flatMap(([x, y, c]) => at(SMALL.pot(c), [x * w, y, 0.22])),
+    ];
+  },
+  cactus() {
+    return [
+      puck(0.16, 0.13, 0.24, 'terracotta', 0, 0.12, 0, null, 0.04),
+      caps(0.1, 0.4, 'leaf', 0, 0.48, 0),
+      caps(0.055, 0.14, 'leaf', 0.13, 0.52, 0, [0, 0, -0.3]), caps(0.05, 0.1, 'leaf', -0.12, 0.44, 0, [0, 0, 0.3]),
+      ball(0.05, 'pink', 0, 0.78, 0),
+    ];
+  },
+  wateringCan(c) {
+    return [
+      puck(0.14, 0.15, 0.26, c, 0, 0.13, 0, null, 0.04),
+      caps(0.03, 0.3, c, 0.2, 0.26, 0, [0, 0, -0.9]),
+      puck(0.05, 0.03, 0.04, c, 0.33, 0.36, 0, [0, 0, -0.9]),
+      P(['ring', 0.1, 0.022], c, [-0.04, 0.3, 0], [0, 0, 0]),
+    ];
+  },
+  // Beach
+  surfboards() {
+    return [['teal', -0.32, 0.12], ['pink', 0, 0], ['yellow', 0.32, -0.12]].flatMap(([c, x, t]) => [
+      P(['caps', 0.2, 0.9], c, [x, 0.69, 0.2], [-0.18, 0, t], [1, 1, 0.22]),
+      P(['box', 0.05, 0.9, 0.08, 0.02], 'white', [x, 0.69, 0.2], [-0.18, 0, t]),
+    ]);
+  },
+  umbrella(a, b) {
+    return [
+      caps(0.03, 1.12, 'white', 0, 0.6, 0),
+      puck(0.1, 0.12, 0.06, 'white', 0, 0.03, 0, null, 0.02),
+      P(['dome', 0.56, 0.22], a, [0, 1.12, 0]),
+      ...around(8, t => ball(0.07, b, Math.cos(t) * 0.52, 1.13, Math.sin(t) * 0.52)),
+      ball(0.05, b, 0, 1.36, 0),
+    ];
+  },
+  deckChair(c) {
+    return [
+      ...[-0.3, 0.3].flatMap(x => [caps(0.025, 0.9, 'tan', x, 0.32, 0.45, [-0.9, 0, 0]), caps(0.025, 0.7, 'tan', x, 0.26, 0.45, [0.9, 0, 0])]),
+      box(0.56, 0.86, 0.03, c, 0, 0.36, 0.45, 0.015),
+      ...[-0.18, 0.18].map(x => box(0.1, 0.86, 0.034, 'white', x, 0.36, 0.45, 0.015)),
+    ].map((p, i) => i > 3 ? { ...p, r: [-0.95, 0, 0] } : p);
+  },
+  lifeRing() { return [P(['ring', 0.22, 0.07], 'red', [0, 0, 0.07]), ...around(4, a => box(0.1, 0.09, 0.16, 'white', Math.cos(a + 0.78) * 0.22, Math.sin(a + 0.78) * 0.22, 0.07, 0.03))]; },
+  sandcastle() {
+    return [
+      box(0.6, 0.24, 0.5, 'tan', 0, 0.12, 0, 0.05),
+      ...[-0.2, 0.2].map(x => puck(0.11, 0.13, 0.3, 'tan', x, 0.38, 0, null, 0.03)),
+      puck(0.14, 0.16, 0.24, 'tan', 0, 0.36, 0, null, 0.03),
+      P(['cone', 0.12, 0.16], 'honey', [0, 0.56, 0]),
+      caps(0.01, 0.16, 'charcoal', 0.2, 0.6, 0), P(['cone', 0.06, 0.08], 'red', [0.24, 0.65, 0], [0, 0, -Q], [1, 1, 0.3]),
+      puck(0.12, 0.09, 0.18, 'blue', 0.42, 0.09, 0.2, null, 0.03), caps(0.02, 0.3, 'yellow', 0.42, 0.24, 0.32, [0.6, 0, 0]),
+    ];
+  },
+  palm() {
+    return [
+      puck(0.24, 0.18, 0.34, 'sky', 0, 0.17, 0, null, 0.05), puck(0.2, 0.2, 0.03, 'tan', 0, 0.34, 0, null, 0.01),
+      ...[0.5, 0.68, 0.86].map((y, i) => puck(0.07 - i * 0.008, 0.08 - i * 0.008, 0.18, 'brown', i * 0.03, y, 0, null, 0.03)),
+      ...around(6, (a, i) => P(['ball', 0.34], i % 2 ? 'leaf' : 'green', [0.06 + Math.cos(a) * 0.24, 1.05, Math.sin(a) * 0.24], [0, -a, -0.5], [1, 0.12, 0.3])),
+    ];
+  },
+  // Treehouse
+  ladder(h = 1.36) {
+    return [
+      ...[-0.22, 0.22].map(x => caps(0.04, h, 'brown', x, h / 2 + 0.04, 0.24, [-0.18, 0, 0])),
+      ...[0.2, 0.48, 0.76, 1.04, 1.3].filter(y => y < h).map(y => box(0.5, 0.05, 0.07, 'tan', 0, y, 0.24 - (y - h / 2 - 0.04) * 0.18, 0.02)),
+    ];
+  },
+  lantern(c) {
+    return [
+      puck(0.1, 0.12, 0.04, 'charcoal', 0, 0, 0.14), ball(0.09, 'yellow', 0, 0.12, 0.14),
+      ...around(4, a => caps(0.012, 0.18, 'charcoal', Math.cos(a) * 0.09, 0.12, 0.14 + Math.sin(a) * 0.09)),
+      P(['cone', 0.12, 0.1], c, [0, 0.27, 0.14]), P(['ring', 0.04, 0.012], 'charcoal', [0, 0.36, 0.14]),
+      box(0.04, 0.04, 0.14, 'charcoal', 0, 0.38, 0.09, 0.015),
+    ];
+  },
+  telescope(c) {
+    return [
+      ...around(3, a => caps(0.022, 0.62, 'brown', Math.cos(a) * 0.14, 0.33, 0.35 + Math.sin(a) * 0.14, [-Math.sin(a) * 0.22, 0, Math.cos(a) * 0.22])),
+      puck(0.07, 0.09, 0.56, c, 0.05, 0.72, 0.35, [0, 0, -1.0], 0.03),
+      puck(0.1, 0.1, 0.06, 'honey', 0.28, 0.87, 0.35, [0, 0, -1.0], 0.02),
+    ];
+  },
+  branch() {
+    return [
+      caps(0.07, 1.1, 'brown', 0, 0, 0.08, [0, 0, Q - 0.2]),
+      caps(0.04, 0.4, 'brown', 0.3, 0.2, 0.08, [0, 0, -0.4]),
+      ...[[-0.5, 0.2], [-0.1, 0.24], [0.4, 0.42], [0.6, 0.18], [0.15, 0.4]].map(([x, y], i) => ball(0.16, i % 2 ? 'leaf' : 'green', x, y, 0.12, [1.3, 0.9, 0.5])),
+    ];
+  },
+  // A tree trunk growing up in the corner, with roots, a knot hole, a stub of a branch and leaves
+  // at the top.
+  treeTrunk() {
+    return [
+      puck(0.3, 0.36, 1.46, 'brown', 0, 0.73, 0, null, 0.06),
+      ...around(5, a => ball(0.14, 'brown', Math.cos(a + 0.3) * 0.34, 0.085, Math.sin(a + 0.3) * 0.34, [1.5, 0.6, 1.5])),
+      ...[0.35, 0.8, 1.15].map((y, i) => puck(0.305 - y * 0.04, 0.31 - y * 0.04, 0.03, 'choc', 0, y + i * 0.05, 0, [0.06 * (i - 1), 0, 0.05], 0.01)),
+      ball(0.08, 'choc', 0.08, 0.62, 0.3, [1, 1.3, 0.45]),
+      caps(0.06, 0.26, 'brown', 0.3, 1.08, 0.22, [0.6, 0, -0.9]),
+      ...[[0.42, 1.24, 0.3], [0.0, 1.32, 0.12], [-0.22, 1.28, 0.3], [0.16, 1.26, 0.42]].map(([x, y, z], i) => ball(0.16, i % 2 ? 'leaf' : 'green', x, y, z, [1.2, 0.8, 1.1])),
+    ];
+  },
+  crate(c, things = []) {
+    return [
+      box(0.64, 0.4, 0.5, c, 0, 0.2, 0.3, 0.03),
+      ...[0.12, 0.28].map(y => box(0.66, 0.05, 0.52, shadeHex(COLORS[c] || c, 0.82), 0, y, 0.3, 0.012)),
+      ...at(things, [0, 0.4, 0.3]),
+    ];
+  },
+};
+
+// A colour a shade lighter (f > 1) or darker (f < 1), as a #hex.
+function shadeHex(c, f = 0.85) {
+  const hex = COLORS[c] || c, n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(f > 1 ? v + (255 - v) * (f - 1) : v * f))));
+  return '#' + ch.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+// Each room's decoration, as a list of [side, along, piece, height, out]: `along` is where along its
+// wall the piece's middle stands (in floor cells, the wall's middle at 0, measured along x for the
+// back and front walls and along z for the side walls), `height` how high it hangs, `out` how far its
+// frame sits from the wall (a free-standing piece's middle). `a` and `b` are half the play floor's
+// width and depth; the corners of the room, a square of MARGIN each way, start beyond them.
+const C = MARGIN / 2; // the middle of a corner square, past the play floor's edge
+const LAYOUT = {
+  bedroom: (a, b) => [
+    [2, -a + 1.3, PIECE.bed('pink', 'white'), 0, 0.06],
+    [2, -a + 1.3, PIECE.picture(0.7, 0.4, 'honey', 'sky', 'sun'), 1.27, 0.01],
+    [2, 0.6, PIECE.window(1.1, 'red'), 0, 0.01],
+    [2, a - 0.6, PIECE.dresser(1.0, 'white', 'rose', [...at(SMALL.lamp('yellow'), [-0.25, 0, 0]), ...at(SMALL.frame('pink'), [0.2, 0, 0.1])]), 0, 0.06],
+    [2, a - 0.6, PIECE.mirror(0.5, 0.6, 'honey'), 1.18, 0.01],
+    [0, -C - b, PIECE.plant(), 0, C],
+    [0, -b + 0.7, PIECE.wardrobe(1.1, 'white', 'sky'), 0, 0.06],
+    [0, 0.6, PIECE.shelf(1.0, [SMALL.books(['red', 'blue', 'yellow']), SMALL.jar('teal'), SMALL.pot('terracotta')]), 0.95, 0.01],
+    [0, b - 1.0, PIECE.sideTable('honey', SMALL.vase('purple')), 0, 0.06],
+    [0, b - 1.0, PIECE.clock('teal'), 1.05, 0.01],
+    [1, 0, PIECE.toyBox('blue', 'yellow', SMALL.ball('red')), 0, 0.06],
+    [1, -b + 0.8, PIECE.picture(0.5, 0.6, 'white', 'rose', 'heart'), 1.0, 0.01],
+    [3, a - 1.2, PIECE.beanbag('purple'), 0, 0.06],
+    [3, -a + 1.2, PIECE.bunting(1.6, ['pink', 'yellow', 'sky']), 1.3, 0.01],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'pink', 'white')],
+    [2, a + C, PIECE.floorLamp('pink', 0), 0, C],
+    [0, b + C, PIECE.plant('white', ['leaf', 'green'], 0.8), 0, C],
+  ],
+};
+
+// The room's decoration for a play floor W by D cells: pieces as above.
 export function decor(roomKey, W, D) {
-  return [];
+  const lay = LAYOUT[roomKey] || LAYOUT.bedroom;
+  const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN;
+  return lay(W / 2, D / 2).map(([side, along, parts, y = 0, out = 0]) => {
+    if (side === null) return { parts, at: [along[0], 0, along[1]], turn: 0, side: null };
+    const at = side === 0 ? [-hx + out, y, along] : side === 1 ? [hx - out, y, along] : side === 2 ? [along, y, -hz + out] : [along, y, hz - out];
+    return { parts, at, turn: [Q, -Q, 0, Math.PI][side], side };
+  });
 }
