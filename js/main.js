@@ -534,23 +534,56 @@ function setTongs(on) {
 }
 
 // The lamp thinks before it lights (in a big room the pick takes a moment): its button shows so and
-// a second press waits. The pick is worked out once the page has drawn that, for the board it was
-// asked on (a move made meanwhile asks again).
+// a second press waits. The pick is for the board it was asked on: a move made meanwhile drops it
+// unspent (press again). It is worked out off the page's thread by js/lamp.js where the game has
+// that (Game.spendLamp), so the room keeps moving; else here, once the page has drawn the thinking.
 let thinking = false;
 function lamp() {
   if (mode !== 'play' || game.left('lamp') <= 0 || thinking) return;
   thinking = true;
   const b = $('lamp'), st = game.st;
   b.classList.add('thinking'); b.setAttribute('aria-busy', 'true');
-  requestAnimationFrame(() => setTimeout(() => {
+  // `h` is the worker's answer; left out, the pick is worked out here.
+  const done = (...h) => {
     thinking = false;
     b.classList.remove('thinking'); b.removeAttribute('aria-busy');
-    if (mode === 'play' && game.st === st) lampNow();
-  }, 0));
+    if (mode === 'play' && game.st === st) lampNow(...h);
+  };
+  if (!askLamp(st, done)) requestAnimationFrame(() => setTimeout(done, 0));
 }
 
-function lampNow() {
-  const h = game.useLamp();
+// The worker (made on the first press): false once it has failed, and then the lamp works here.
+let lampWorker = null, lampLevel = null, lampAsk = 0, lampWait = null;
+function askLamp(st, done) {
+  if (lampWorker === false || typeof Worker !== 'function' || typeof game.spendLamp !== 'function') return false;
+  try {
+    if (!lampWorker) {
+      lampWorker = new Worker(new URL('./lamp.js', import.meta.url), { type: 'module' });
+      lampWorker.onmessage = e => {
+        const m = e.data || {};
+        if (!lampWait || m.ask !== lampWait.ask) return;
+        const w = lampWait.done; lampWait = null;
+        if (m.type === 'hint') w(m.hint); else w();
+      };
+      lampWorker.onerror = () => {
+        lampWorker?.terminate?.(); lampWorker = false; lampLevel = null;
+        const w = lampWait?.done; lampWait = null;
+        w?.();
+      };
+    }
+    if (lampLevel !== st.level) { lampWorker.postMessage({ type: 'level', level: st.level }); lampLevel = st.level; }
+    const { level: _, ...board } = st;
+    lampWait = { ask: ++lampAsk, done };
+    lampWorker.postMessage({ type: 'hint', ask: lampAsk, board });
+    return true;
+  } catch {
+    lampWorker?.terminate?.(); lampWorker = false; lampLevel = null; lampWait = null;
+    return false;
+  }
+}
+
+function lampNow(...answer) {
+  const h = answer.length ? game.spendLamp(answer[0]) : game.useLamp();
   if (!h) { sound.nope(); return say('Nothing to light here.', 1500); }
   learnt('lamp');
   sound.reveal();
