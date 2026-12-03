@@ -1251,6 +1251,22 @@ const LAYOUT = {
     [2, a + C, PIECE.cone(), 0, C],
     [0, b + C, PIECE.crate('red', SMALL.jar('blue')), 0, C - 0.3],
   ],
+  laundry: (a, b) => [
+    [2, -a + 0.6, PIECE.washer('pink', false), 0, 0.06],
+    [2, -a + 1.55, PIECE.washer('pink', true), 0, 0.06],
+    [2, -a + 1.1, PIECE.shelf(1.6, [SMALL.bottle('pink'), SMALL.bottle('sky'), SMALL.jar('yellow'), SMALL.bottle('mint')], 'white'), 1.1, 0.01],
+    [2, 0.9, PIECE.window(0.9, 'pink'), 0, 0.01],
+    [2, a - 0.7, PIECE.basket('honey', ['pink', 'sky', 'yellow']), 0, 0.4],
+    [0, -C - b, PIECE.plant('sky'), 0, C],
+    [0, -b + 1.1, PIECE.line(1.5, ['red', 'sky', 'yellow', 'pink', 'mint']), 1.25, 0.01],
+    [0, 0.3, PIECE.ironingBoard(), 0, 0.06],
+    [0, b - 0.8, PIECE.dresser(0.9, 'white', 'lilac', SMALL.vase('pink')), 0, 0.06],
+    [1, 0, PIECE.hooks(['sky', 'pink']), 1.2, 0.01],
+    [3, 0, PIECE.basket('white', ['red', 'white', 'blue']), 0, 0.45],
+    [null, [a + C, b + C], PIECE.rug(0.6, 'lilac', 'white')],
+    [2, a + C, PIECE.plant('white'), 0, C],
+    [0, b + C, PIECE.basket('sky', ['white', 'pink', 'yellow']), 0, C],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
