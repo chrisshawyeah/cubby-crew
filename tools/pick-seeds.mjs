@@ -10,8 +10,7 @@
 // When no seed passes it prints the one that misses least, and writes nothing for that level.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { LEVELS } from '../js/levels.js';
-import { misses, pct } from './players.mjs';
-import { pool } from './tune-pool.mjs';
+import { measure, misses, pct } from './players.mjs';
 
 const args = process.argv.slice(2);
 // Flags are whole words: "--write=false" is not --write, and is turned down below as a word it does not know.
@@ -47,11 +46,13 @@ function distance(spec, m) {
   return (needsMiss ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
 }
 
-// Seeds go out in order, `jobs` at a time, each measured as measure(spec, 300, true) does (quick() in
-// tools/tune-pool.mjs). Once one passes, no later seed goes out, and those already out finish: a
-// lower one that passes is the pick, so the pick is the first seed from 1 up that passes, as one at
-// a time would find it. --list measures them all.
-const P = pool(jobs);
+// Seeds go out in order, `jobs` at a time, each measured by measure(spec, 300, true): here with one
+// job, on threads with more (quick() in tools/tune-pool.mjs, which turns down a seed the planner
+// finds no way through without counting the helpers it would take). Once one passes, no later seed
+// goes out, and those already out finish: a lower one that passes is the pick, so the pick is the
+// first seed from 1 up that passes, as one at a time would find it. --list measures them all.
+const P = jobs > 1 ? (await import('./tune-pool.mjs')).pool(jobs)
+  : { run: async ({ kind, spec }) => measure(spec, 300, kind === 'quick'), close() {} };
 const run = (spec, seed, kind) => P.run({ kind, spec: { ...spec, seed } })
   // A seed whose deal finds no room on the floor is skipped; any other error stops the run.
   .catch(e => { if (/no room on the floor/.test(e.message)) return null; throw e; });
