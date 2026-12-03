@@ -111,10 +111,13 @@ export class Stage {
       const play = x >= 0 && x < W && z >= 0 && z < D;
       tiles.push({ s: ['box', x1 - x0 - 0.06, 0.08, z1 - z0 - 0.06, 0], c: (play ? room.floor : margin)[(x + z) & 1], p: [(x0 + x1) / 2 - W / 2, -0.04, (z0 + z1) / 2 - D / 2] });
     }
-    // A rounded rug under the play floor, in two light tints of the room's trim. It lies all but
-    // flush with the tiles (its top a hair above them), as the things on it stand where the floor is.
-    tiles.push({ s: ['box', W * 0.84, 0.03, D * 0.84, 0.012], c: shadeOf(room.trim, 1.38), p: [0, -0.012, 0] });
-    tiles.push({ s: ['box', W * 0.84 - 0.36, 0.032, D * 0.84 - 0.36, 0.012], c: shadeOf(room.trim, 1.62), p: [0, -0.011, 0] });
+    // A round rug in the middle of the play floor, where the heap is: a band, a field and a middle in
+    // light tints of the room's trim (an oval on a floor longer one way). It lies all but flush with
+    // the tiles (its top a hair above them), as the things on it stand where the floor is.
+    const RX = W * 0.46, RZ = D * 0.46;
+    tiles.push({ s: ['puck', 1, 1, 0.03, 0.012], k: [RX, 1, RZ], c: shadeOf(room.trim, 1.16), p: [0, -0.012, 0] });
+    tiles.push({ s: ['puck', 1, 1, 0.032, 0.012], k: [RX - 0.3, 1, RZ - 0.3], c: shadeOf(room.trim, 1.46), p: [0, -0.011, 0] });
+    tiles.push({ s: ['puck', 1, 1, 0.034, 0.012], k: [RX * 0.34, 1, RZ * 0.34], c: shadeOf(room.trim, 1.24), p: [0, -0.0105, 0] });
     this.world.add(new THREE.Mesh(build(tiles), this.mat));
     // Four walls at the floor's outer edge; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {

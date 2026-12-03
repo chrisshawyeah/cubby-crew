@@ -72,7 +72,7 @@ function triangles([kind, a, b, c, d], tri) {
       const h = c, r = Math.min(d ?? 0.04, h / 2 * 0.9, a * 0.9, b * 0.9), pts = [[0, -h / 2]];
       const arc = (cx, cy, a0, a1) => { for (let i = 0; i <= 2; i++) { const t = a0 + (a1 - a0) * i / 2; pts.push([cx + Math.cos(t) * r, cy + Math.sin(t) * r]); } };
       arc(b - r, -h / 2 + r, -Math.PI / 2, 0); arc(a - r, h / 2 - r, 0, Math.PI / 2); pts.push([0, h / 2]);
-      return lathe(pts, Math.max(a, b) < 0.12 ? 8 : 14, tri);
+      return lathe(pts, Math.max(a, b) < 0.12 ? 8 : Math.max(a, b) < 0.6 ? 14 : 48, tri);
     }
     case 'ring': {
       const radial = b < 0.05 ? 4 : 7, tubular = a < 0.15 ? 10 : 18;

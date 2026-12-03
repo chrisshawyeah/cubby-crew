@@ -84,7 +84,7 @@ function shape([kind, a, b, c, d]) {
   switch (kind) {
     case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : 4); }
     case 'ball': return new THREE.SphereGeometry(a, a < 0.08 ? 6 : a < 0.2 ? 9 : 12, a < 0.08 ? 5 : a < 0.2 ? 7 : 9);
-    case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : 14);
+    case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : Math.max(a, b) < 0.6 ? 14 : 48);
     case 'ring': return new THREE.TorusGeometry(a, b, b < 0.05 ? 4 : 7, a < 0.15 ? 10 : 18);
     case 'cone': return cone(a, b, a < 0.12 ? 8 : 12);
     case 'dome': return dome(a, b, a < 0.2 ? 10 : 14);
