@@ -9,7 +9,8 @@
 // room (today's one-finger drag); every few frames it taps a free thing at the pixel the stage shows
 // it at (one that fits a cubby first, so the room goes on rather than filling the basket), and now
 // and then it lights the lamp. A room that is won or stuck starts again. The taps and lamp run
-// between frames, as a finger's events do; their own time is printed apart.
+// between frames, as a finger's events do; their own time is printed apart, and so is every timer
+// callback's (work a page puts off with setTimeout, such as a lamp that thinks after a frame).
 // Fails (exit code 1) when the busy frames' p95 JS time is over 4 ms or the page throws.
 // Run: ~/.rpb-worktrees/cubby17-chrome.sh node tools/frames.mjs [level=12] [frames=600]
 import { session, PHONE, KIT, roomDrawn } from './playwright.mjs';
@@ -37,6 +38,14 @@ await session(async ({ browser, url }) => {
     window.cancelAnimationFrame = () => {};
     performance.now = () => (base || (base = wall())) + t;
     window.__js = []; window.__drawn = [];
+    // Work put off to a timer (the lamp thinks in a setTimeout after a frame) runs between frames,
+    // on the page's one thread all the same: each timer callback is timed too.
+    const later = window.setTimeout.bind(window);
+    window.__timers = [];
+    window.setTimeout = (fn, ms, ...a) => later(typeof fn !== 'function' ? fn : (...b) => {
+      const t0 = wall();
+      try { return fn(...b); } finally { window.__timers.push(wall() - t0); }
+    }, ms, ...a);
     window.__move = null; // the camera's move for a frame, set by the check below
     window.__frame = ms => {
       if (!base) base = wall();
@@ -112,7 +121,8 @@ await session(async ({ browser, url }) => {
     }
     await frames(10);
   }
-  const play = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0), mode: window.cubby.mode, tidy: window.cubby.game.st.tidy, total: window.cubby.total() }));
+  await page.waitForTimeout(50); // timers the last frames set off have run
+  const play = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0), timers: window.__timers.splice(0), mode: window.cubby.mode, tidy: window.cubby.game.st.tidy, total: window.cubby.total() }));
   const sorted = a => a.slice().sort((x, y) => x - y);
   const at = (s, q) => s[Math.min(s.length - 1, Math.floor(q * s.length))] || 0;
   const stats = ms => {
@@ -132,6 +142,10 @@ await session(async ({ browser, url }) => {
   console.log(line('busy drawn', play.drawn));
   const tp = stats(tapMs);
   console.log(`  a tap or lamp press, between frames (round trip from node): p50 ${tp.p50} p95 ${tp.p95} max ${tp.max} ms`);
+  // Timer callbacks between frames (setTimeout: the lamp's thinking, the game's own delays): a long
+  // one holds the page as a long frame would, so the slowest are shown.
+  const tm = stats(play.timers);
+  console.log(`  timer callbacks between frames: ${play.timers.length}, p95 ${tm.p95.toFixed(1)} max ${tm.max.toFixed(1)} ms, ${tm.over16} over 16 ms`);
   // The slowest busy frames, and what ran between frames just before each (a tap or the lamp).
   const worst = play.drawn.map((d, i) => [i, d]).sort((a, b) => b[1] - a[1]).slice(0, 5);
   console.log(`  slowest busy frames: ${worst.map(([i, d]) => `#${i} JS ${play.js[i].toFixed(1)} drawn ${d.toFixed(1)} ms${events.has(i) ? ` (just after a ${events.get(i)})` : ''}`).join('; ')}`);
