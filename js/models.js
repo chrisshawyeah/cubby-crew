@@ -1318,6 +1318,23 @@ const LAYOUT = {
     [2, a + C, PIECE.wateringCan('green'), 0, C],
     [0, b + C, PIECE.plant('terracotta', ['leaf', 'green'], 1.1), 0, C],
   ],
+  beach: (a, b) => [
+    [2, -a + 0.9, PIECE.surfboards(), 0, 0.06],
+    [2, 0.4, PIECE.window(1.2, 'teal', 'sea'), 0, 0.01],
+    [2, a - 0.9, PIECE.deckChair('red'), 0, 0.06],
+    [2, a - 0.9, PIECE.lifeRing(), 1.05, 0.01],
+    [0, -C - b, PIECE.umbrella('red', 'white'), 0, C],
+    [0, -b + 1.2, PIECE.palm(), 0, 0.7],
+    [0, 0.3, PIECE.picture(0.7, 0.45, 'teal', 'sky', 'boat'), 1.05, 0.01],
+    [0, 0.3, PIECE.sandcastle(), 0, 0.5],
+    [0, b - 0.8, PIECE.deckChair('yellow'), 0, 0.06],
+    [1, 0, PIECE.bunting(1.4, ['teal', 'yellow', 'red']), 1.3, 0.01],
+    [1, -b + 1.0, PIECE.crate('sky', SMALL.ball('red')), 0, 0.06],
+    [3, 0, PIECE.crate('honey', [...at(SMALL.bottle('teal'), [-0.15, 0, 0]), ...at(SMALL.ball('red'), [0.15, 0, 0])]), 0, 0.06],
+    [null, [a + C, b + C], PIECE.mat(1.1, 0.7, 'red', 'white')],
+    [2, a + C, PIECE.umbrella('teal', 'yellow'), 0, C],
+    [0, b + C, PIECE.sandcastle(), 0, C],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
