@@ -5,10 +5,13 @@
 //   node tools/pick-seeds.mjs --write        every level
 //   node tools/pick-seeds.mjs 7 --list       every passing seed up to --upto (default 400), picks none
 //   node tools/pick-seeds.mjs 7 --set='{"flip":0.6}'   tries other settings without editing the file
+//   node tools/pick-seeds.mjs 7 --jobs=6     measures 6 seeds at once (threads; the box is shared, so 6
+//                                            at most); the seed it picks is the same as with one
 // When no seed passes it prints the one that misses least, and writes nothing for that level.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { LEVELS } from '../js/levels.js';
-import { measure, misses, pct } from './players.mjs';
+import { misses, pct } from './players.mjs';
+import { pool } from './tune-pool.mjs';
 
 const args = process.argv.slice(2);
 // Flags are whole words: "--write=false" is not --write, and is turned down below as a word it does not know.
@@ -19,16 +22,17 @@ const uptoAt = args.indexOf('--upto');
 const upto = Number(uptoAt >= 0 ? args.splice(uptoAt, 2)[1] : flag('upto')?.slice(7) ?? 400);
 let set = null;
 try { set = JSON.parse(flag('set')?.slice(6) ?? '{}'); } catch { /* not JSON: turned down below */ }
+const jobs = Number(flag('jobs')?.slice(7) ?? 1);
 const nums = args.filter(a => /^\d+$/.test(a)).map(Number);
 const which = nums.length ? nums : LEVELS.map((_, i) => i + 1);
 // A level it does not have deals nothing, and every try of it failed quietly into "no seed passes";
 // a word it does not know was dropped, so "7x --write" rewrote every level. Both stop here instead.
-const unknown = args.find(a => !/^\d+$/.test(a) && !/^--(write|list)$|^--(upto|set)=/.test(a));
+const unknown = args.find(a => !/^\d+$/.test(a) && !/^--(write|list)$|^--(upto|set|jobs)=/.test(a));
 const bad = unknown ?? which.find(n => n < 1 || n > LEVELS.length) ?? (Number.isInteger(upto) && upto > 0 ? undefined : '--upto') ??
-  (set?.constructor === Object ? undefined : '--set');
+  (set?.constructor === Object ? undefined : '--set') ?? (Number.isInteger(jobs) && jobs >= 1 && jobs <= 6 ? undefined : '--jobs');
 if (bad !== undefined) {
-  console.error(`pick-seeds: ${bad}? levels are 1-${LEVELS.length}, --upto takes a whole number of seeds and --set a JSON object\n` +
-    'usage: node tools/pick-seeds.mjs [level ...] [--write] [--list] [--upto N] [--set=JSON]');
+  console.error(`pick-seeds: ${bad}? levels are 1-${LEVELS.length}, --upto takes a whole number of seeds, --set a JSON object and --jobs 1 to 6\n` +
+    'usage: node tools/pick-seeds.mjs [level ...] [--write] [--list] [--upto N] [--set=JSON] [--jobs=N]');
   process.exit(2);
 }
 const FILE = new URL('../js/levels.js', import.meta.url);
@@ -43,14 +47,40 @@ function distance(spec, m) {
   return (needsMiss ? 1 : 0) + off(m.reader, spec.reader) + off(m.helped, spec.helped);
 }
 
+// Seeds go out in order, `jobs` at a time, each measured as measure(spec, 300, true) does (quick() in
+// tools/tune-pool.mjs). Once one passes, no later seed goes out, and those already out finish: a
+// lower one that passes is the pick, so the pick is the first seed from 1 up that passes, as one at
+// a time would find it. --list measures them all.
+const P = pool(jobs);
+const run = (spec, seed, kind) => P.run({ kind, spec: { ...spec, seed } })
+  // A seed whose deal finds no room on the floor is skipped; any other error stops the run.
+  .catch(e => { if (/no room on the floor/.test(e.message)) return null; throw e; });
 for (const n of which) {
   const spec = { ...LEVELS[n - 1], ...set };
   let best = null, found = null, count = 0;
-  for (let seed = 1; seed <= upto; seed++) {
+  const got = new Map();
+  let last = upto, sent = 0;
+  await new Promise((done, fail) => {
+    let out = 0;
+    const more = () => {
+      while (out < jobs && sent < last) {
+        const seed = ++sent;
+        out++;
+        run(spec, seed, 'quick').then(m => {
+          out--;
+          got.set(seed, m);
+          if (m && !list && !misses({ ...spec, seed }, m).length) last = Math.min(last, seed);
+          more();
+        }, fail);
+      }
+      if (!out) done();
+    };
+    more();
+  });
+  for (let seed = 1; seed <= last; seed++) {
     const s = { ...spec, seed };
-    let m;
-    // A seed whose deal finds no room on the floor is skipped; any other error stops the run.
-    try { m = measure(s, 300, true); } catch (e) { if (!/no room on the floor/.test(e.message)) throw e; continue; }
+    let m = got.get(seed);
+    if (!m) continue;
     let miss = misses(s, m);
     if (!miss.length) {
       count++;
@@ -60,7 +90,7 @@ for (const n of which) {
     }
     // One that stopped early and might still be the nearest is measured in full, so the nearest is
     // always weighed on every check.
-    if (!list && m.helped === undefined && (!best || distance(s, m) < best.d)) { m = measure(s, 300); miss = misses(s, m); }
+    if (!list && m.helped === undefined && (!best || distance(s, m) < best.d)) { m = await run(spec, seed, 'full'); miss = misses(s, m); }
     const d = distance(s, m);
     if (!best || d < best.d) best = { seed, m, d, miss };
   }
@@ -86,3 +116,4 @@ for (const n of which) {
     LEVELS[n - 1].seed = seed;
   }
 }
+P.close();

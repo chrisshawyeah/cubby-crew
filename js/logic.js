@@ -179,8 +179,19 @@ export function clone(st) {
 export const total = st => st.level.things.length;
 export const won = st => st.tidy === st.level.things.length;
 // Free: in the room with nothing resting on it.
-export const free = (st, id) => st.where[id] === ROOM && st.level.over[id].every(j => st.where[j] !== ROOM);
-export const freeThings = st => st.level.things.filter(t => free(st, t.id)).map(t => t.id);
+export function free(st, id) {
+  const w = st.where;
+  if (w[id] !== ROOM) return false;
+  const on = st.level.over[id];
+  for (let i = 0; i < on.length; i++) if (w[on[i]] === ROOM) return false;
+  return true;
+}
+// In order of id (the test players' choices depend on it).
+export function freeThings(st) {
+  const out = [];
+  for (let id = 0; id < st.where.length; id++) if (free(st, id)) out.push(id);
+  return out;
+}
 // The next cubby in line, shown faded beside the shelf (null when there is none).
 export const upNext = st => (st.next < st.level.queue.length ? st.level.queue[st.next] : null);
 
@@ -290,63 +301,184 @@ export const helpersLeft = (st, name) => st.level.helpers[name] - st.used[name];
 // even with room for all of its kind, a cubby it fills sooner can open the next one left of another
 // cubby of that next kind, which then takes the things meant for the other.)
 // Returns { win, line: [{ id, tongs? } | { slot: true }], nodes, gaveUp }. gaveUp: it reached
-// `limit` boards first. A win it finds is always a real win; with gaveUp false, no win means none.
+// `limit` boards first. A win it finds is always a real win (its line is played again through
+// pick() before it is returned); with gaveUp false, no win means none.
+//
+// For speed it plays on one board of its own, changed in place and changed back, not through
+// pick(): the same rules, kept as counts. A board it remembers is the set of things still in the
+// room, the open cubbies and how full they are, the basket's size and the helpers left. That is
+// all that decides what can still happen: which things wait in the basket follows from them (every
+// thing of a kind out of the room is in a filled cubby, an open one or the basket), and things in
+// the basket go out by kind, so which one of a kind waits does not matter.
 export function solve(st0, { tongs = 0, slot = 0, limit = 200000 } = {}) {
+  const P = planFor(st0.level);
+  const { n, K, kind, overS, overF, underS, underF, Q, qKind, qSize } = P;
+  const O = st0.spots.length;
+  // The board, as counts: in the room or not; how many things in the room rest on each (cover) and
+  // lie under each (below); the room as bits for the remembered boards.
+  const inRoom = new Uint8Array(n), cover = new Int32Array(n), below = new Int32Array(n);
+  const W = (n + 15) >> 4, words = new Uint16Array(W);
+  for (let i = 0; i < n; i++) if (st0.where[i] === ROOM) { inRoom[i] = 1; words[i >> 4] |= 1 << (i & 15); }
+  for (let i = 0; i < n; i++) {
+    if (!inRoom[i]) continue;
+    for (let a = underS[i]; a < underS[i + 1]; a++) cover[underF[a]]++;
+    for (let a = overS[i]; a < overS[i + 1]; a++) below[overF[a]]++;
+  }
+  const spotQ = new Int32Array(O), spotN = new Int32Array(O);
+  st0.spots.forEach((c, s) => { spotQ[s] = c ? c.q : -1; spotN[s] = c ? c.n : 0; });
+  const bask = new Int32Array(K);
+  for (const id of st0.basket) bask[kind[id]]++;
+  let next = st0.next, tidy = st0.tidy, slots = st0.slots, bLen = st0.basket.length;
+
+  const leave = id => {
+    inRoom[id] = 0; words[id >> 4] ^= 1 << (id & 15);
+    for (let a = underS[id]; a < underS[id + 1]; a++) cover[underF[a]]--;
+    for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]--;
+  };
+  const back = id => {
+    inRoom[id] = 1; words[id >> 4] ^= 1 << (id & 15);
+    for (let a = underS[id]; a < underS[id + 1]; a++) cover[underF[a]]++;
+    for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]++;
+  };
+  // pick() and settle(), on the counts.
+  const fitK = new Int32Array(K);
+  const fitsNow = () => {
+    fitK.fill(-1);
+    for (let i = O - 1; i >= 0; i--) { const q = spotQ[i]; if (q >= 0 && spotN[i] < qSize[q]) fitK[qKind[q]] = i; }
+  };
+  const settle = s => {
+    for (;;) {
+      const q = spotQ[s];
+      if (q < 0 || spotN[s] < qSize[q]) return;
+      if (next >= Q) { spotQ[s] = -1; spotN[s] = 0; return; }
+      const nq = next++, kk = qKind[nq], m = Math.min(bask[kk], qSize[nq]);
+      spotQ[s] = nq; spotN[s] = m; bask[kk] -= m; bLen -= m; tidy += m;
+    }
+  };
+  const take = id => {
+    const k = kind[id];
+    let s = -1;
+    for (let i = 0; i < O; i++) { const q = spotQ[i]; if (q >= 0 && qKind[q] === k && spotN[i] < qSize[q]) { s = i; break; } }
+    leave(id);
+    if (s >= 0) { spotN[s]++; tidy++; settle(s); } else { bask[k]++; bLen++; }
+  };
+  // What a move changes besides the room, kept per depth and put back after.
+  const F = 2 * O + K + 4, depthMax = n + slot + 2;
+  const frames = new Int32Array(depthMax * F);
+  const save = d => {
+    let o = d * F;
+    for (let i = 0; i < O; i++) { frames[o++] = spotQ[i]; frames[o++] = spotN[i]; }
+    for (let k = 0; k < K; k++) frames[o++] = bask[k];
+    frames[o++] = next; frames[o++] = tidy; frames[o++] = slots; frames[o] = bLen;
+  };
+  const restore = d => {
+    let o = d * F;
+    for (let i = 0; i < O; i++) { spotQ[i] = frames[o++]; spotN[i] = frames[o++]; }
+    for (let k = 0; k < K; k++) bask[k] = frames[o++];
+    next = frames[o++]; tidy = frames[o++]; slots = frames[o++]; bLen = frames[o];
+  };
+
   const seen = new Set();
   const line = [];
   let nodes = 0, gaveUp = false;
-  const key = (st, t, s) => `${st.where.join('')}|${st.spots.map(c => (c ? c.q + ':' + c.n : '-')).join(',')}|${st.slots}|${t}|${s}`;
-  const soon = st => { // how soon each kind's next cubby opens: open now = 0
-    const at = new Map();
-    st.spots.forEach(c => { if (c) { const k = st.level.queue[c.q].kind; if (!at.has(k)) at.set(k, 0); } });
-    for (let q = st.next; q < st.level.queue.length; q++) { const k = st.level.queue[q].kind; if (!at.has(k)) at.set(k, q - st.next + 1); }
-    return at;
-  };
-  const things = st0.level.things;
-  const step = (st, move, t, s) => {
-    line.push(move);
-    const r = move.slot ? widenFor(st) : pick(move.tongs ? withTongs(st) : st, move.id, { tongs: !!move.tongs });
-    if (go(r.st, t, s)) return true;
-    line.pop();
-    return false;
-  };
-  const go = (st, t, s) => {
-    if (won(st)) return true;
+  const kbuf = new Array(W + 2 * O + 3).fill(0);
+  const at = new Int32Array(K), plain = new Int32Array(K).fill(-1);
+  const opts = new Int32Array(depthMax * n), score = new Int32Array(depthMax * n);
+  const go = (d, t, s) => {
+    if (tidy === n) return true;
     if (gaveUp) return false;
-    const fr = freeThings(st);
-    const k = key(st, t, s);
-    if (seen.has(k)) return false;
-    seen.add(k);
+    for (let i = 0; i < W; i++) kbuf[i] = words[i];
+    for (let i = 0; i < O; i++) { kbuf[W + 2 * i] = spotQ[i] + 1; kbuf[W + 2 * i + 1] = spotN[i]; }
+    kbuf[W + 2 * O] = slots; kbuf[W + 2 * O + 1] = t; kbuf[W + 2 * O + 2] = s;
+    const key = String.fromCharCode.apply(null, kbuf);
+    if (seen.has(key)) return false;
+    seen.add(key);
     if (++nodes > limit) { gaveUp = true; return false; }
-    const at = soon(st);
-    const opts = [];
-    const plain = new Set();
-    const full = basketFull(st);
-    for (const id of fr) {
-      const fit = fits(st, id);
+    // How soon each kind's next cubby opens: open now = 0, none = 99.
+    at.fill(-1);
+    for (let i = 0; i < O; i++) if (spotQ[i] >= 0) at[qKind[spotQ[i]]] = 0;
+    for (let q = next; q < Q; q++) if (at[qKind[q]] < 0) at[qKind[q]] = q - next + 1;
+    fitsNow();
+    const full = bLen >= slots;
+    // Things that fit first, then those whose cubby opens soonest, then those that free the most
+    // (in order of id when alike: a steady sort).
+    const base = d * n;
+    let cnt = 0;
+    for (let id = 0; id < n; id++) {
+      if (!inRoom[id] || cover[id]) continue;
+      const k = kind[id], fit = fitK[k] >= 0;
       if (!fit && full) continue;
-      const below = st.level.under[id].some(j => st.where[j] === ROOM);
-      if (!below) { const pk = things[id].kind; if (plain.has(pk)) continue; plain.add(pk); }
-      const frees = below ? st.level.under[id].filter(j => st.where[j] === ROOM && st.level.over[j].every(o => o === id || st.where[o] !== ROOM)).length : 0;
-      opts.push({ id, fit, frees, at: at.get(things[id].kind) ?? 99 });
+      let frees = 0;
+      if (below[id] === 0) { if (plain[k] === nodes) continue; plain[k] = nodes; }
+      else for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
+      const sc = (fit ? 0 : 1000000) + (at[k] < 0 ? 99 : at[k]) * 1000 + (999 - frees);
+      let p = base + cnt++;
+      while (p > base && score[p - 1] > sc) { score[p] = score[p - 1]; opts[p] = opts[p - 1]; p--; }
+      score[p] = sc; opts[p] = id;
     }
-    // Things that fit first, then those whose cubby opens soonest, then those that free the most.
-    opts.sort((a, b) => (b.fit - a.fit) || a.at - b.at || b.frees - a.frees);
-    for (const o of opts) if (step(st, { id: o.id }, t, s)) return true;
+    for (let o = 0; o < cnt; o++) {
+      const id = opts[base + o];
+      save(d); take(id); line.push({ id });
+      if (go(d + 1, t, s)) return true;
+      line.pop(); restore(d); back(id);
+    }
     // Then the helpers. +1 only with the basket full: a wider basket changes nothing until then. The
     // tongs on any covered thing they may take, full or not: taking one sooner can reach a cubby
     // before a free thing fills it, or basket a thing that rests on several.
-    if (full && s > 0 && step(st, { slot: true }, t, s - 1)) return true;
+    if (full && s > 0) {
+      save(d); slots++; line.push({ slot: true });
+      if (go(d + 1, t, s - 1)) return true;
+      line.pop(); restore(d);
+    }
     if (t > 0) {
-      for (const th of things) {
-        if (st.where[th.id] !== ROOM || free(st, th.id) || (full && !fits(st, th.id))) continue;
-        if (step(st, { id: th.id, tongs: true }, t - 1, s)) return true;
+      fitsNow();
+      for (let id = 0; id < n; id++) {
+        if (!inRoom[id] || !cover[id] || (full && fitK[kind[id]] < 0)) continue;
+        save(d); take(id); line.push({ id, tongs: true });
+        if (go(d + 1, t - 1, s)) return true;
+        line.pop(); restore(d); back(id);
+        fitsNow();
       }
     }
     return false;
   };
-  const win = go(st0, tongs, slot);
+  const win = go(0, tongs, slot);
+  if (win) {
+    // Played again through the rules themselves: a line that does not win is a fault here, never a lamp.
+    let st = st0;
+    for (const m of line) {
+      const r = m.slot ? widenFor(st) : pick(m.tongs ? withTongs(st) : st, m.id, { tongs: !!m.tongs });
+      if (!r) throw new Error('planner: its line breaks the rules');
+      st = r.st;
+    }
+    if (!won(st)) throw new Error('planner: its line does not tidy the room');
+  }
   return { win, line: win ? line.slice() : [], nodes, gaveUp };
+}
+
+// The level, laid out once for the planner: kinds as numbers, what rests on what as flat lists.
+const plans = new WeakMap();
+function planFor(level) {
+  let p = plans.get(level);
+  if (p) return p;
+  const n = level.things.length;
+  const names = new Map();
+  for (const c of level.queue) if (!names.has(c.kind)) names.set(c.kind, names.size);
+  for (const t of level.things) if (!names.has(t.kind)) names.set(t.kind, names.size);
+  const flat = lists => {
+    const s = new Int32Array(n + 1);
+    for (let i = 0; i < n; i++) s[i + 1] = s[i] + lists[i].length;
+    const f = new Int32Array(s[n]);
+    for (let i = 0; i < n; i++) f.set(lists[i], s[i]);
+    return [s, f];
+  };
+  const [overS, overF] = flat(level.over), [underS, underF] = flat(level.under);
+  p = {
+    n, K: names.size, kind: Int32Array.from(level.things, t => names.get(t.kind)), overS, overF, underS, underF,
+    Q: level.queue.length, qKind: Int32Array.from(level.queue, c => names.get(c.kind)), qSize: Int32Array.from(level.queue, c => c.size),
+  };
+  plans.set(level, p);
+  return p;
 }
 
 // The planner's helpers come from its own budget, not the level's: boards it makes carry a copy of
