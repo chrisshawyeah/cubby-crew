@@ -308,9 +308,11 @@ test('with reduced motion on, the lamp\'s glow holds still and a refused tap doe
   const was = globalThis.window;
   globalThis.window = { matchMedia: q => ({ matches: q.includes('reduce') }) };
   try {
+    // (The colour is read as its numbers, not as a hex code: a lit white thing is brighter than white,
+    // which a hex code cannot show.)
     const s = room(LEVELS[0], STAGES.phone);
     const t = s.level.things[0], [mesh, i] = s.slot[t.id], m = new THREE.Matrix4(), c = new THREE.Color();
-    const look = () => { s.writeThings(); mesh.getMatrixAt(i, m); mesh.getColorAt(i, c); return m.elements.map(x => x.toFixed(6)).join() + c.getHexString(); };
+    const look = () => { s.writeThings(); mesh.getMatrixAt(i, m); mesh.getColorAt(i, c); return m.elements.map(x => x.toFixed(6)).join() + c.toArray().map(x => x.toFixed(4)).join(); };
     const plain = look();
     s.glow(t.id);
     const seen = new Set();

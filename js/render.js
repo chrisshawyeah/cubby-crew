@@ -5,9 +5,10 @@
 // vanish (js/fx.js flies their picture to the shelf or the basket) and what rested on a thing taken
 // with the tongs drops down.
 import * as THREE from 'three';
-import { ROOMS, KINDS, heightOf, thingBox, furniture } from './models.js';
-import { build, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE } from './toon.js';
-import { PITCH, WALL_H, LIFT, V, frame, reach } from './view.js';
+import { ROOMS, KINDS, thingBox, furniture, MARGIN, decor } from './models.js';
+import { build, merge, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE } from './toon.js';
+import { PITCH, WALL_H, LIFT, frame, reach } from './view.js';
+import { rest } from './rest.js';
 
 const SHADE = 0.8;               // how dark a covered thing is (it also takes on a cool lilac)
 const GRAVITY = 30;
@@ -61,8 +62,8 @@ export class Stage {
   }
 
   // A model and its outline, as one group (furniture, walls, the slab).
-  solid(parts, turn = 0) {
-    const g = build(parts, turn);
+  solid(parts, turn = 0) { return this.solidOf(build(parts, turn)); }
+  solidOf(g) {
     const group = new THREE.Group();
     const ink = new THREE.Mesh(g, this.ink);
     // Outlines draw after everything filled, so the depth test throws away the hidden part of each
@@ -88,30 +89,56 @@ export class Stage {
     this.W = W; this.D = D;
     const room = ROOMS[roomName] || ROOMS.bedroom;
     this.room = room;
+    // The room's floor runs MARGIN cells past the play floor (where the things lie) on every side,
+    // for the room's furniture and decoration; the walls stand at its outer edge.
+    const FW = W + 2 * MARGIN, FD = D + 2 * MARGIN;
+    this.FW = FW; this.FD = FD;
     // The slab the room stands on, rounded and outlined; a darker grout under the tiles; the tiles,
-    // one a cell in two shades.
-    this.world.add(this.solid([{ s: ['box', W + 0.34, 0.5, D + 0.34, 0.14], c: room.trim, p: [0, -0.27, 0] }]));
-    const tiles = [{ s: ['box', W, 0.06, D, 0], c: shadeOf(room.floor[1], 0.82), p: [0, -0.04, 0] }];
-    for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
-      tiles.push({ s: ['box', 0.94, 0.08, 0.94, 0], c: room.floor[(x + z) % 2], p: [x + 0.5 - W / 2, -0.04, z + 0.5 - D / 2] });
+    // one a cell in two shades, lined up with the play floor's cells (the last row at the walls cut
+    // to fit). The margin's tiles are a shade darker, so the play floor reads as the lit middle.
+    this.world.add(this.solid([{ s: ['box', FW + 0.34, 0.5, FD + 0.34, 0.14], c: room.trim, p: [0, -0.27, 0] }]));
+    const tiles = [{ s: ['box', FW, 0.06, FD, 0], c: shadeOf(room.floor[1], 0.82), p: [0, -0.04, 0] }];
+    const out = Math.ceil(MARGIN), margin = [shadeOf(room.floor[0], 0.95), shadeOf(room.floor[1], 0.95)];
+    for (let x = -out; x < W + out; x++) for (let z = -out; z < D + out; z++) {
+      const x0 = Math.max(x, -MARGIN), x1 = Math.min(x + 1, W + MARGIN), z0 = Math.max(z, -MARGIN), z1 = Math.min(z + 1, D + MARGIN);
+      const play = x >= 0 && x < W && z >= 0 && z < D;
+      tiles.push({ s: ['box', x1 - x0 - 0.06, 0.08, z1 - z0 - 0.06, 0], c: (play ? room.floor : margin)[(x + z) & 1], p: [(x0 + x1) / 2 - W / 2, -0.04, (z0 + z1) / 2 - D / 2] });
     }
-    // A rounded rug in the middle of the floor, in two light tints of the room's trim. It lies all but
+    // A rounded rug under the play floor, in two light tints of the room's trim. It lies all but
     // flush with the tiles (its top a hair above them), as the things on it stand where the floor is.
-    tiles.push({ s: ['box', W * 0.62, 0.03, D * 0.62, 0.012], c: shadeOf(room.trim, 1.38), p: [0, -0.012, 0] });
-    tiles.push({ s: ['box', W * 0.5, 0.032, D * 0.5, 0.012], c: shadeOf(room.trim, 1.62), p: [0, -0.011, 0] });
+    tiles.push({ s: ['box', W * 0.84, 0.03, D * 0.84, 0.012], c: shadeOf(room.trim, 1.38), p: [0, -0.012, 0] });
+    tiles.push({ s: ['box', W * 0.84 - 0.36, 0.032, D * 0.84 - 0.36, 0.012], c: shadeOf(room.trim, 1.62), p: [0, -0.011, 0] });
     this.world.add(new THREE.Mesh(build(tiles), this.mat));
-    // Four walls; place() shows the two away from the camera.
+    // Four walls at the floor's outer edge; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {
-      const along = side < 2 ? D : W;
+      const along = side < 2 ? FD : FW;
       const g = this.solid(wallParts(along, room), [Q, -Q, 0, Math.PI][side]);
       const t = 0.1;
-      if (side === 0) g.position.set(-W / 2 - t, 0, 0);
-      if (side === 1) g.position.set(W / 2 + t, 0, 0);
-      if (side === 2) g.position.set(0, 0, -D / 2 - t);
-      if (side === 3) g.position.set(0, 0, D / 2 + t);
+      if (side === 0) g.position.set(-FW / 2 - t, 0, 0);
+      if (side === 1) g.position.set(FW / 2 + t, 0, 0);
+      if (side === 2) g.position.set(0, 0, -FD / 2 - t);
+      if (side === 3) g.position.set(0, 0, FD / 2 + t);
       this.world.add(g);
       return g;
     });
+    // The room's decoration (js/models.js decor): the pieces against or on one wall merged into one
+    // outlined solid, a child of that wall's group so it hides and shows with the wall; the pieces
+    // standing free in one more, always shown.
+    const sides = new Map();
+    for (const piece of decor(roomName, W, D)) {
+      const key = piece.side ?? 'free';
+      if (!sides.has(key)) sides.set(key, []);
+      const at = piece.at || [0, 0, 0];
+      sides.get(key).push([build(piece.parts, piece.turn || 0), new THREE.Matrix4().makeTranslation(at[0], at[1], at[2])]);
+    }
+    for (const [key, list] of sides) {
+      const g = this.solidOf(merge(list));
+      if (key === 'free') { this.world.add(g); continue; }
+      // `at` is in the room's own frame; the wall's group stands out at the wall.
+      const wall = this.walls[key];
+      g.position.copy(wall.position).negate();
+      wall.add(g);
+    }
     // Furniture in the kept cells.
     const keep = spec.keep || [];
     if (keep.length) {
@@ -146,16 +173,22 @@ export class Stage {
     this.blobs.frustumCulled = false;
     this.blobs.renderOrder = -1;
     this.world.add(this.blobs);
-    this.runs = level.things.map(t => ({ h: heightOf(t.kind) * V, box: thingBox(t.kind, t.turn) }));
+    const n = level.things.length;
+    this.runs = level.things.map(t => ({ box: thingBox(t.kind, t.turn), rest: 0 }));
     this.y = level.things.map(() => null);
     this.vy = level.things.map(() => 0);
     this.gone = level.things.map(() => false);
-    this.shadow.scale.set((W + D) * 1.05, (W + D) * 1.05, 1);
+    this.free = level.things.map(() => false);
+    // Which things are in the room and where each rests on what is under it (js/rest.js), kept here
+    // so a move works them out again without making anything new.
+    this.here = new Uint8Array(n);
+    this.restY = new Float64Array(n);
+    this.shadow.scale.set((FW + FD) * 1.05, (FW + FD) * 1.05, 1);
     this.shadow.position.y = -1.4;
     // Framed as high as the highest stack, or as the far corner of the walls where that shows higher:
     // the top of their capping rail (0.04 above WALL_H), its outer side 0.22 out from the floor's
     // edge (the wall's 0.1 gap and half the rail's depth), and the outline round it.
-    this.top = Math.max(reach(level), Math.hypot(W / 2 + 0.22 + OUTLINE, D / 2 + 0.22 + OUTLINE) * Math.sin(PITCH) + (WALL_H + 0.04 + OUTLINE - LIFT) * Math.cos(PITCH));
+    this.top = Math.max(reach(level), Math.hypot(FW / 2 + 0.22 + OUTLINE, FD / 2 + 0.22 + OUTLINE) * Math.sin(PITCH) + (WALL_H + 0.04 + OUTLINE - LIFT) * Math.cos(PITCH));
     this.sync(st, false);
     this.fit();
   }
@@ -168,20 +201,23 @@ export class Stage {
   // them (falling when a thing under them went), covered ones shaded.
   sync(st, animate = true) {
     this.st = st;
-    const things = this.level.things;
-    const top = []; // where each thing still in the room rests
-    for (const t of things) {
-      const inRoom = st.where[t.id] === 0;
-      if (!inRoom) { this.gone[t.id] = true; continue; }
-      this.gone[t.id] = false;
-      let y = 0;
-      for (const j of this.level.under[t.id]) if (st.where[j] === 0) y = Math.max(y, top[j]);
-      top[t.id] = y + this.runs[t.id].h;
-      const rest = y;
-      if (this.y[t.id] === null || !animate || calm() || this.y[t.id] < rest) { this.y[t.id] = rest; this.vy[t.id] = 0; }
-      this.runs[t.id].rest = rest;
+    const things = this.level.things, n = things.length, here = this.here, still = !animate || calm();
+    for (let id = 0; id < n; id++) here[id] = st.where[id] === 0 ? 1 : 0;
+    // Each thing rests on the real tops of the models still under it (js/rest.js). One whose support
+    // went falls there (render()); one whose support came back (an undo) is there at once.
+    rest(this.level, here, this.restY);
+    for (let id = 0; id < n; id++) {
+      if (!here[id]) { this.gone[id] = true; continue; }
+      this.gone[id] = false;
+      const r = this.restY[id];
+      if (this.y[id] === null || still || this.y[id] < r) { this.y[id] = r; this.vy[id] = 0; }
+      this.runs[id].rest = r;
+      let free = true;
+      const over = this.level.over[id];
+      for (let k = 0; k < over.length; k++) if (here[over[k]]) { free = false; break; }
+      this.free[id] = free;
     }
-    this.free = things.map(t => st.where[t.id] === 0 && this.level.over[t.id].every(j => st.where[j] !== 0));
+    for (let id = 0; id < n; id++) if (!here[id]) this.free[id] = false;
     // Place the things now rather than on the next frame, so a tap or a check before that frame
     // finds each where it stands, not at the middle of the floor.
     this.writeThings();
@@ -194,9 +230,12 @@ export class Stage {
   clearGlow() { this.glowId = -1; this.glowUntil = 0; this.dirty = true; }
   shake(id) { if (!calm()) this.shakes.set(id, this.time); }
 
+  // Write where each thing stands and how it is lit into the instanced meshes. Runs on every frame
+  // something moves, so it makes nothing new.
   writeThings() {
-    for (const t of this.level.things) {
-      const [m, i] = this.slot[t.id];
+    const things = this.level.things;
+    for (let id = 0; id < things.length; id++) {
+      const t = things[id], s = this.slot[id], m = s[0], i = s[1];
       if (this.gone[t.id]) { m.setMatrixAt(i, ZERO); this.blobs.setMatrixAt(t.id, ZERO); continue; }
       const free = this.free[t.id];
       const glowing = t.id === this.glowId && this.time < this.glowUntil;
@@ -223,12 +262,20 @@ export class Stage {
       if (cy < 0.01) this.blobs.setMatrixAt(t.id, tmpM.makeScale((b.x1 - b.x0) * 1.35 + 0.1, 1, (b.z1 - b.z0) * 1.35 + 0.1).setPosition(cx, 0.008, cz));
       else this.blobs.setMatrixAt(t.id, ZERO);
     }
-    for (const m of this.fills) {
+    for (let k = 0; k < this.fills.length; k++) {
+      const m = this.fills[k];
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      m.computeBoundingSphere();
     }
     this.blobs.instanceMatrix.needsUpdate = true;
+    // The bounds a ray is first tried against are brought up to date only when a tap needs them.
+    this.bounds = false;
+  }
+
+  // The instanced meshes' bounds as the things now stand, for the rays of taps (thingAt, pointOf).
+  hits() {
+    if (!this.bounds) { for (const m of this.fills) m.computeBoundingSphere(); this.bounds = true; }
+    return this.raycaster.intersectObjects(this.fills, false);
   }
 
   resize() {
@@ -278,7 +325,7 @@ export class Stage {
     const r = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((px - r.left) / r.width) * 2 - 1, -((py - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.fills, false);
+    const hits = this.hits();
     // A ray through the middle of a thing that meets nothing there (a doughnut's hole) is on that thing.
     let first = this.hollow(hits.find(h => !this.gone[h.object.userData.ids[h.instanceId]])?.distance ?? Infinity);
     if (first >= 0 && (any || this.free[first])) return first;
@@ -328,7 +375,7 @@ export class Stage {
     // seen through the hole of one in front of it (a tap there takes that one, hollow()).
     const shows = p => {
       this.raycaster.setFromCamera(ndc.set(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1), this.camera);
-      const hit = this.raycaster.intersectObjects(this.fills, false).find(h => !this.gone[h.object.userData.ids[h.instanceId]]);
+      const hit = this.hits().find(h => !this.gone[h.object.userData.ids[h.instanceId]]);
       const ring = hit ? this.hollow(hit.distance) : -1;
       return hit?.object.userData.ids[hit.instanceId] === id && (ring < 0 || ring === id);
     };
@@ -373,13 +420,13 @@ export class Stage {
     if (!this.level) return;
     // Things whose support went fall to where they now rest.
     let moving = false;
-    for (const t of this.level.things) {
-      if (this.gone[t.id]) continue;
-      const rest = this.runs[t.id].rest;
-      if (this.y[t.id] > rest + 1e-4) {
-        this.vy[t.id] -= GRAVITY * dt;
-        this.y[t.id] = Math.max(rest, this.y[t.id] + this.vy[t.id] * dt);
-        if (this.y[t.id] === rest) this.vy[t.id] = 0;
+    for (let id = 0; id < this.level.things.length; id++) {
+      if (this.gone[id]) continue;
+      const rest = this.runs[id].rest;
+      if (this.y[id] > rest + 1e-4) {
+        this.vy[id] -= GRAVITY * dt;
+        this.y[id] = Math.max(rest, this.y[id] + this.vy[id] * dt);
+        if (this.y[id] === rest) this.vy[id] = 0;
         moving = true;
       }
     }

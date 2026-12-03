@@ -1,6 +1,7 @@
 // The camera's framing, as plain numbers, so the tests can check what the screen shows without a
 // browser (js/render.js uses it to frame the room).
-import { heightOf, thingBox } from './models.js';
+import { thingBox } from './models.js';
+import { rest } from './rest.js';
 
 export const PITCH = 0.98;   // how far the camera looks down, in radians (about 56 degrees)
 export const WALL_H = 1.5;   // wall height, in floor cells
@@ -10,14 +11,13 @@ export const MIN_TAP = 44;   // the smallest a thing may be under a finger (the 
 
 // How far above the camera's aim a freshly dealt room's highest point shows, in world units, at the
 // turn that lifts it most (when its corner points straight away from the camera). Each thing counts
-// as the box its model fills (js/models.js, thingBox) at its own turn.
+// as the box its model fills (js/models.js, thingBox) at its own turn, resting where js/rest.js
+// rests it on the things under it.
 export function reach(level) {
-  const [W, D] = level.grid, top = [];
+  const [W, D] = level.grid, ys = rest(level, () => true);
   let most = 0;
   for (const t of level.things) {
-    let y0 = 0;
-    for (const j of level.under[t.id]) y0 = Math.max(y0, top[j]);
-    top[t.id] = y0 + heightOf(t.kind) * V;
+    const y0 = ys[t.id];
     const cx = t.x / 2 + 0.5 - W / 2, cz = t.z / 2 + 0.5 - D / 2;
     const b = thingBox(t.kind, t.turn);
     for (const x of [b.x0, b.x1]) for (const z of [b.z0, b.z1]) {

@@ -132,6 +132,27 @@ export function build(parts, turn = 0) {
   return out;
 }
 
+// Geometries made by build() joined into one, each first moved by its own matrix (or left where it
+// is for none), so many pieces draw at once: [[geometry, matrix or null], ...]. The pieces are disposed.
+export function merge(list) {
+  const pos = [], nor = [], col = [], idx = [];
+  for (const [g, m] of list) {
+    if (m) g.applyMatrix4(m);
+    const base = pos.length / 3;
+    for (const [to, a] of [[pos, g.attributes.position.array], [nor, g.attributes.normal.array], [col, g.attributes.color.array]]) for (let i = 0; i < a.length; i++) to.push(a[i]);
+    for (const i of g.index.array) idx.push(base + i);
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setIndex(idx);
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
 // Soft toon shading: the sun's light falls in three steps (shadow, mid, lit) rather than a smooth
 // slope; the sky's light fills the shadows so they stay warm and never go dark.
 export function toonMaterial(opts = {}) {
