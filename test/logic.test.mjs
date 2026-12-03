@@ -10,7 +10,7 @@ import {
   helpersLeft, basketFull, rng, mixes,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
-import { play, misses } from '../tools/players.mjs';
+import { play, misses, rate } from '../tools/players.mjs';
 
 // A level by hand: things bottom first ({ kind, x, z } in half-cells), the line of cubbies, and settings.
 function make(things, queue, { open = 1, basket = 1, helpers = {} } = {}) {
@@ -445,4 +445,15 @@ test('the lamp worker (js/lamp.js) answers as hint() does, for a level and board
   } finally {
     globalThis.self = prev;
   }
+});
+
+test('helped plays shared among threads win the same share as on one', () => {
+  let some = 0;
+  for (const n of [3, 4, 6]) {
+    const level = deal(LEVELS[n - 1]);
+    const one = rate(level, 'reader', 30, true, 1), three = rate(level, 'reader', 30, true, 3);
+    assert.equal(three, one, `level ${n}`);
+    if (one > 0) some++;
+  }
+  assert.ok(some > 0, 'every share was 0: nothing to compare');
 });
