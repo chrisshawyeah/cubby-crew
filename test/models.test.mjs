@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { LEVELS } from '../js/levels.js';
-import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox } from '../js/models.js';
+import { KINDS, ROOMS, COLORS, furniture, partsBox, thingBox, decor, MARGIN, WALL_TOP } from '../js/models.js';
 import { Fx } from '../js/fx.js';
 
 // js/toon.js imports three.js by its bare name, as the page's import map gives it; here that name
@@ -59,11 +59,38 @@ test('the kinds come in at least 12 main colours', () => {
   for (const K of Object.values(KINDS)) assert.ok(COLORS[K.main], `${K.name}: main ${K.main} is not in the palette`);
 });
 
+// A level that keeps no floor cells (every level since the rooms grew, 17 December 2026) has its
+// room's signature furniture in the decoration instead: one piece, the first, standing on the floor
+// in the margin against a back wall, never over the play floor, outside the walls or above them.
+test('every room\'s signature furniture stands in the margin against a back wall, never on the play floor', () => {
+  for (const spec of LEVELS) {
+    if (spec.keep?.length) continue;
+    const [W, D] = spec.grid;
+    const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN, e = 0.005;
+    const sig = decor(spec.room, W, D).filter(p => p.furniture);
+    assert.equal(sig.length, 1, `${spec.name}: ${sig.length} pieces marked as the ${ROOMS[spec.room].furniture}`);
+    const [p] = sig;
+    for (const part of p.parts) known(part, `${spec.name} ${ROOMS[spec.room].furniture}`);
+    assert.ok(p.side === 0 || p.side === 2, `${spec.name}: the ${ROOMS[spec.room].furniture} stands against wall ${p.side}, not a back wall`);
+    const b = partsBox(p.parts, p.turn);
+    const x0 = b.x0 + p.at[0], x1 = b.x1 + p.at[0], y0 = b.y0 + p.at[1], y1 = b.y1 + p.at[1], z0 = b.z0 + p.at[2], z1 = b.z1 + p.at[2];
+    const where = `x ${x0.toFixed(2)}..${x1.toFixed(2)}, y ${y0.toFixed(2)}..${y1.toFixed(2)}, z ${z0.toFixed(2)}..${z1.toFixed(2)}`;
+    assert.ok(y0 >= -0.01 && y0 <= 0.05 && y1 <= WALL_TOP, `${spec.name}: the ${ROOMS[spec.room].furniture} is not on the floor under the wall's top: ${where}`);
+    assert.ok(x0 >= -hx - e && x1 <= hx + e && z0 >= -hz - e && z1 <= hz + e, `${spec.name}: the ${ROOMS[spec.room].furniture} goes outside the walls: ${where}`);
+    const over = x0 < W / 2 - e && x1 > -W / 2 + e && z0 < D / 2 - e && z1 > -D / 2 + e;
+    assert.ok(!over, `${spec.name}: the ${ROOMS[spec.room].furniture} stands over the play floor: ${where}`);
+  }
+});
+
+// A level that still keeps cells clear has its furniture drawn in them, from the corner of the first
+// (js/render.js).
 test('every piece of furniture stands in the cells its rooms keep clear', () => {
   for (const spec of LEVELS) {
     const room = ROOMS[spec.room];
     const parts = furniture(room.furniture, room);
     assert.ok(parts.length, `${spec.name}: no ${room.furniture}`);
+    for (const part of parts) known(part, room.furniture);
+    if (!spec.keep?.length) continue;
     // Furniture is placed from the corner of the first kept cell (js/render.js).
     const [kx, kz] = spec.keep[0];
     const kept = new Set(spec.keep.map(([x, z]) => `${x},${z}`));
@@ -214,5 +241,61 @@ test('when the board jumps, the flights and rings go at once and no flight lands
     assert.equal(drawn.length, 1);
   } finally {
     delete globalThis.window;
+  }
+});
+
+// The room's decoration (js/models.js decor()): each room is a lived-in cartoon room for every play
+// floor the levels use, with all of it in the margin round the play floor or on the walls.
+const GRIDS = [[8, 8], [9, 9], [11, 10], [13, 12], [13, 13]];
+const placed = p => {
+  const b = partsBox(p.parts, p.turn);
+  return { x0: b.x0 + p.at[0], x1: b.x1 + p.at[0], y0: b.y0 + p.at[1], y1: b.y1 + p.at[1], z0: b.z0 + p.at[2], z1: b.z1 + p.at[2] };
+};
+
+test('every room has at least 8 pieces of decoration, each on a wall or always shown', () => {
+  for (const room of Object.keys(ROOMS)) for (const [W, D] of GRIDS) {
+    const pieces = decor(room, W, D);
+    assert.ok(pieces.length >= 8, `${room} ${W}x${D}: ${pieces.length} pieces`);
+    for (const [i, p] of pieces.entries()) {
+      assert.ok([0, 1, 2, 3, null].includes(p.side), `${room} piece ${i}: side ${p.side}`);
+      assert.ok(Array.isArray(p.parts) && p.parts.length, `${room} piece ${i}: no parts`);
+      assert.ok(p.at.length === 3 && p.at.every(Number.isFinite) && Number.isFinite(p.turn), `${room} piece ${i}: where`);
+    }
+    // most of it on the two walls the camera starts looking at
+    const back = pieces.filter(p => p.side === 0 || p.side === 2).length;
+    assert.ok(back >= pieces.length / 2, `${room} ${W}x${D}: only ${back} of ${pieces.length} on the back walls`);
+  }
+});
+
+test('the decoration stays in the margin or on its wall: never over the play floor, outside the walls or above them', () => {
+  const e = 0.005;
+  for (const room of Object.keys(ROOMS)) for (const [W, D] of GRIDS) {
+    const hx = W / 2 + MARGIN, hz = D / 2 + MARGIN;
+    for (const [i, p] of decor(room, W, D).entries()) {
+      const b = placed(p), at = `${room} ${W}x${D} piece ${i} (side ${p.side})`;
+      assert.ok(b.y0 >= -0.01 && b.y1 <= WALL_TOP + 1e-9, `${at}: from ${b.y0.toFixed(3)} to ${b.y1.toFixed(3)} high`);
+      assert.ok(b.x0 >= -hx - e && b.x1 <= hx + e && b.z0 >= -hz - e && b.z1 <= hz + e, `${at}: through a wall`);
+      const over = b.x0 < W / 2 - e && b.x1 > -W / 2 + e && b.z0 < D / 2 - e && b.z1 > -D / 2 + e;
+      assert.ok(!over, `${at}: over the play floor (x ${b.x0.toFixed(2)} to ${b.x1.toFixed(2)}, z ${b.z0.toFixed(2)} to ${b.z1.toFixed(2)})`);
+      // a piece on a wall stands against that wall: its back within the margin of it
+      const gap = [b.x0 + hx, hx - b.x1, b.z0 + hz, hz - b.z1][p.side];
+      if (p.side !== null) assert.ok(gap <= MARGIN, `${at}: ${gap.toFixed(2)} from its wall`);
+      // a piece always shown lies flat (a rug): it hides nothing as the room turns
+      if (p.side === null) assert.ok(b.y1 <= 0.05, `${at}: shown always yet ${b.y1.toFixed(2)} high`);
+    }
+  }
+});
+
+test('a room\'s decoration costs at most 60,000 triangles', () => {
+  for (const room of Object.keys(ROOMS)) {
+    const n = decor(room, 13, 12).reduce((a, p) => a + triangles(p.parts), 0);
+    assert.ok(n <= 60000, `${room}: ${n} triangles`);
+  }
+});
+
+test('every room names a wallpaper pattern and its colour', () => {
+  for (const [key, room] of Object.entries(ROOMS)) {
+    assert.ok(['stripes', 'dots', 'tiles', 'bricks', 'planks'].includes(room.pattern), `${key}: pattern ${room.pattern}`);
+    assert.match(room.accent, /^#[0-9a-f]{6}$/, `${key}: accent ${room.accent}`);
   }
 });
