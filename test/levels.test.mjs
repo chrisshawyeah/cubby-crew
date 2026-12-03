@@ -190,9 +190,12 @@ test('the point found for a thing has its model in front whenever a patch of it 
 // A doughnut is a ring, so a ray through its middle passes through its hole to whatever it rests on.
 // A tap there is still a tap on the doughnut, plain or with the tongs.
 // (A doughnut whose middle another thing hides, one standing on a heap in front of it, is not tried:
-// a tap there takes the thing in front, as it should.)
+// a tap there takes the thing in front, as it should. In the bigger rooms a few are hidden so at
+// every turn: a plant in the Kitchen, a ball, a bottle or an apple on the Beach hut's heaps.)
+// Each one tried proves its hole is open (the ray meets no part of the doughnut itself), and many
+// rays go through the hole to the very thing the doughnut rests on.
 test('a tap on the middle of a doughnut takes the doughnut, not the thing under it', () => {
-  let resting = 0, tried = 0;
+  let resting = 0, tried = 0, beneath = 0;
   const ndc = new THREE.Vector2();
   for (const spec of LEVELS.filter(sp => sp.kinds.includes('donut'))) {
     const s = room(spec, STAGES.phone);
@@ -207,6 +210,9 @@ test('a tap on the middle of a doughnut takes the doughnut, not the thing under 
         if (first && first.object.userData.ids[first.instanceId] !== t.id && first.distance < top) continue;
         tried++;
         if (s.level.under[t.id].length) resting++;
+        const met = first ? first.object.userData.ids[first.instanceId] : -1;
+        assert.notEqual(met, t.id, `${spec.name}, turn ${k}: the ray through the middle of doughnut ${t.id} meets its own ring, not its hole`);
+        if (s.level.under[t.id].includes(met)) beneath++;
         assert.equal(s.thingAt(p.x, p.y), t.id, `${spec.name}, turn ${k}: a tap on the middle of doughnut ${t.id}`);
         assert.equal(s.thingAt(p.x, p.y, true), t.id, `${spec.name}, turn ${k}: the tongs on the middle of doughnut ${t.id}`);
       }
@@ -214,6 +220,7 @@ test('a tap on the middle of a doughnut takes the doughnut, not the thing under 
   }
   assert.ok(resting > 0, 'no doughnut rests on another thing, so nothing here was tried');
   assert.ok(tried > 20, `only ${tried} doughnuts were tried`);
+  assert.ok(beneath > 10, `only ${beneath} rays through a doughnut's hole met the thing it rests on`);
 });
 
 // Only a doughnut has a hole a tap goes through. Another thing's box has empty corners (a sock's
