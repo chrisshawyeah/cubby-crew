@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { ROOMS, KINDS, heightOf, thingBox, furniture } from './models.js';
 import { build, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE } from './toon.js';
 import { PITCH, WALL_H, LIFT, V, frame, reach } from './view.js';
+import { outer, wallReach, MIN_TAP, MIN_CLICK, MAX_ZOOM } from './view.js';
 
 const SHADE = 0.8;               // how dark a covered thing is (it also takes on a cool lilac)
 const GRAVITY = 30;
@@ -239,21 +240,35 @@ export class Stage {
     this.fit();
   }
 
-  // Frame the room: the whole floor and walls, as wide as the room is at its widest turn, so it never
-  // changes size while it turns.
+  // Frame the room. At zoom 1 it shows whole: the whole floor (the play floor and its margin) as wide
+  // as it is at its widest turn, so it never changes size while it turns, and as high as its stacks or
+  // the far corner of its walls show. A new room starts at the start view (home()); a new size keeps
+  // the zoom and the spot looked at, within the new limits (an untouched view stays the start view).
   fit() {
     if (!this.W) return;
-    const { halfW, halfH } = frame(this.w, this.h, [this.W, this.D], this.top);
+    const size = outer([this.W, this.D]);
+    const top = Math.max(this.top ?? 0, wallReach(size, OUTLINE));
+    const { halfW, halfH } = frame(this.w, this.h, size, top);
+    this.halfW = halfW; this.halfH = halfH;
     Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
-    this.camera.updateProjectionMatrix();
-    this.place();
+    // A floor cell under a finger needs MIN_TAP pixels, under a mouse MIN_CLICK (set by the tests).
+    this.least ??= globalThis.matchMedia?.('(pointer: coarse)').matches === false ? MIN_CLICK : MIN_TAP;
+    this.zStart = Math.max(1, this.least * 2 * halfW / this.w);
+    this.zMax = this.zStart * MAX_ZOOM;
+    this.glideT = this.glideDur = 0;
+    if (this.framed !== this.level) { this.framed = this.level; this.home(); return; }
+    this.look(this.yaw, this.moved ? this.zoom : this.zStart, this.gx, this.gz);
   }
 
   place() {
     this.viewDirty = true;
-    const d = 20;
-    this.camera.position.set(Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + LIFT, Math.cos(this.yaw) * Math.cos(PITCH) * d);
-    this.camera.lookAt(0, LIFT, 0);
+    const d = 20, gx = this.gx ?? 0, gz = this.gz ?? 0;
+    // The camera looks at the spot on the floor (raised by LIFT) the player has panned to, from the
+    // room's corner at its turn; its zoom is a multiple of the whole room's.
+    this.camera.zoom = this.zoom ?? 1;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(gx + Math.sin(this.yaw) * Math.cos(PITCH) * d, Math.sin(PITCH) * d + LIFT, gz + Math.cos(this.yaw) * Math.cos(PITCH) * d);
+    this.camera.lookAt(gx, LIFT, gz);
     // lookAt() leaves the camera's world matrices on the old turn until the next frame draws, so
     // they are brought up to date here: a tap or a check before then reads the room as it now stands.
     this.camera.updateMatrixWorld();
@@ -267,7 +282,98 @@ export class Stage {
     }
   }
 
-  turn(dYaw) { this.yaw += dYaw; this.sun.position.applyAxisAngle(UP, dYaw); this.place(); }
+  // ---- the player's view: zoom, pan and turn (the page's pinch, drag, wheel, buttons and keys) ----
+  // The view is the turn (yaw), the zoom (1 is the whole room) and the spot on the floor at the middle
+  // of the screen (gx, gz: floor cells from the middle of the play floor, at the camera's aim height).
+
+  // Set the view, kept within its limits: the zoom between the whole room and MAX_ZOOM times the
+  // start view's; the middle of the screen over the play floor, and the screen inside the whole
+  // room's frame (so at zoom 1 the room shows whole and still, and the room never leaves the screen).
+  look(yaw, zoom, gx, gz) {
+    zoom = Math.min(this.zMax, Math.max(1, zoom));
+    const s = Math.sin(yaw), c = Math.cos(yaw), sp = Math.sin(PITCH);
+    gx = Math.min(this.W / 2, Math.max(-this.W / 2, gx || 0));
+    gz = Math.min(this.D / 2, Math.max(-this.D / 2, gz || 0));
+    // Where that spot shows, from the middle of the whole room's frame (along the screen's x and up).
+    const ox = gx * c - gz * s, oy = -sp * (gx * s + gz * c);
+    const mx = this.halfW * (1 - 1 / zoom), my = this.halfH * (1 - 1 / zoom);
+    if (Math.abs(ox) > mx || Math.abs(oy) > my) {
+      const x = Math.min(mx, Math.max(-mx, ox)), q = -Math.min(my, Math.max(-my, oy)) / sp;
+      gx = x * c + q * s; gz = -x * s + q * c;
+    }
+    // The sun turns with the camera, so the room is lit the same way at every turn.
+    if (yaw !== this.yaw) this.sun.position.applyAxisAngle(UP, yaw - this.yaw);
+    this.yaw = yaw; this.zoom = zoom; this.gx = gx; this.gz = gz;
+    this.place();
+    this.onView?.();
+  }
+
+  // The start view: zoomed just enough that a floor cell is `least` pixels across (or the whole room
+  // where it is that big already), aimed at the middle of the play floor.
+  home() { this.glideT = this.glideDur = 0; this.moved = false; this.look(this.yaw, this.zStart, 0, 0); }
+  // The whole room, gliding there.
+  whole() { this.glide(this.yaw, 1, 0, 0); }
+
+  // Turn the room by dYaw radians at once (turn) or gliding (spin), about the spot at the middle of
+  // the screen, so what the player looks at stays in sight.
+  turn(dYaw) { this.moved = true; this.glideT = this.glideDur = 0; this.look(this.yaw + dYaw, this.zoom, this.gx, this.gz); }
+  spin(dYaw) { this.glide((this.glideT < this.glideDur ? this.toYaw : this.yaw) + dYaw, this.zoom, this.gx, this.gz); }
+
+  // Pan by a drag of (dx, dy) pixels: the room follows the finger.
+  pan(dx, dy) {
+    const upp = 2 * this.halfW / this.zoom / this.w;
+    this.shift(-dx * upp, dy * upp, this.zoom);
+  }
+
+  // Zoom by `f` about a point on the screen (client pixels): what shows there stays under it.
+  zoomAt(f, px, py) {
+    const r = this.canvas.getBoundingClientRect();
+    const z1 = Math.min(this.zMax, Math.max(1, this.zoom * f)), k = 1 / this.zoom - 1 / z1;
+    // The point, from the middle of the screen at zoom 1, in world units along the screen's x and up.
+    this.shift(((px - r.left) / r.width * 2 - 1) * this.halfW * k, (1 - (py - r.top) / r.height * 2) * this.halfH * k, z1);
+  }
+
+  // Move the middle of the screen by (dx, dy) world units along the screen's x and up, at zoom z: a
+  // move up the screen is a move across the floor, away from the camera, of dy / sin(PITCH).
+  shift(dx, dy, z) {
+    this.moved = true; this.glideT = this.glideDur = 0;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    const ox = this.gx * c - this.gz * s + dx, q = this.gx * s + this.gz * c - dy / Math.sin(PITCH);
+    this.look(this.yaw, z, ox * c + q * s, -ox * s + q * c);
+  }
+
+  // Zoom by `f` about the middle of the screen, gliding (the + and - buttons, the keys).
+  zoomBy(f) { this.glide(this.yaw, (this.glideT < this.glideDur ? this.toZoom : this.zoom) * f, this.gx, this.gz); }
+  // Glide so a spot on the floor (gx, gz) is at the middle of the screen (the lamp's pick, off screen).
+  panTo(gx, gz) { this.glide(this.yaw, this.zoom, gx, gz); }
+
+  // Whether a thing's middle shows on the screen, at least `inset` pixels in from its edges.
+  shows(id, inset = 0) {
+    const p = this.screenOf(id), r = this.canvas.getBoundingClientRect();
+    return p.x >= r.left + inset && p.x <= r.right - inset && p.y >= r.top + inset && p.y <= r.bottom - inset;
+  }
+  // The zoom as the page shows it: 1 at the start view.
+  get zoomShown() { return this.zoom / this.zStart; }
+
+  // A glide to a view over a third of a second (at once with reduced motion asked for), stepped by
+  // render(). Plain numbers, so a glide makes nothing new each frame.
+  glide(yaw, zoom, gx, gz) {
+    this.moved = true;
+    zoom = Math.min(this.zMax, Math.max(1, zoom));
+    if (calm()) { this.glideT = this.glideDur = 0; return this.look(yaw, zoom, gx, gz); }
+    this.fromYaw = this.yaw; this.fromZoom = this.zoom; this.fromX = this.gx; this.fromZ = this.gz;
+    this.toYaw = yaw; this.toZoom = zoom; this.toX = gx; this.toZ = gz;
+    this.glideT = 0; this.glideDur = 0.34;
+  }
+  // One step of the glide under way, if any (the page calls it each frame, before render()).
+  steer(dt) { if (this.glideT < this.glideDur) this.stepGlide(dt); }
+  stepGlide(dt) {
+    this.glideT = Math.min(this.glideDur, this.glideT + dt);
+    const u = this.glideT / this.glideDur, e = u * u * (3 - 2 * u);
+    // Zoomed by equal steps (a multiple each frame), so it eases in and out alike.
+    const z = this.fromZoom * Math.pow(this.toZoom / this.fromZoom, e);
+    this.look(this.fromYaw + (this.toYaw - this.fromYaw) * e, z, this.fromX + (this.toX - this.fromX) * e, this.fromZ + (this.toZ - this.fromZ) * e);
+  }
 
   // The thing under a point on the screen (client pixels). A tap takes the nearest thing the ray
   // meets; when that one has something on it (it cannot be taken), a free one further along the same
