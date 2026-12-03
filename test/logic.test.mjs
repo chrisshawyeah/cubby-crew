@@ -383,3 +383,36 @@ test('a clean tidy is one with no helper at all', () => {
   g2.useLamp();
   assert.ok(!g2.clean);
 });
+
+test('every line the planner finds wins when played through the rules, the quick plays too', () => {
+  // Boards along a hasty player's games on three levels; the planner searches each with the helpers
+  // left, and its line is played again here through pick() and widen(), as a player would.
+  const replay = (st, line) => {
+    for (const m of line) {
+      const r = m.slot ? widen(st) : pick(st, m.id, { tongs: !!m.tongs });
+      if (!r) return false;
+      st = r.st;
+    }
+    return won(st);
+  };
+  let wins = 0, quick = 0;
+  const bad = [];
+  for (const n of [6, 9, 12]) {
+    for (let seed = 1; seed <= 4; seed++) {
+      const r = rng(seed * 101 + n);
+      let st = start(deal(LEVELS[n - 1]));
+      for (let k = 0; k < 40 && !won(st); k++) {
+        if (k % 10 === 0) {
+          const res = solve(st, { tongs: helpersLeft(st, 'tongs'), slot: helpersLeft(st, 'slot'), limit: 8000, quick: true });
+          if (res.win) { wins++; if (res.rolls) quick++; if (!replay(st, res.line)) bad.push(`level ${n}, play ${seed}, pick ${k}`); }
+        }
+        const fr = freeThings(st), fit = fr.filter(id => fits(st, id));
+        const pool = fit.length ? fit : basketFull(st) ? [] : fr;
+        if (!pool.length) break;
+        st = pick(st, pool[Math.floor(r() * pool.length)]).st;
+      }
+    }
+  }
+  assert.deepEqual(bad, [], 'a line that does not win');
+  assert.ok(wins >= 20 && quick >= 3, `only ${wins} wins, ${quick} by quick plays`);
+});
