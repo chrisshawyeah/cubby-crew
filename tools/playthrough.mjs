@@ -6,7 +6,8 @@
 // room's canvas, not under a bar, and the stage's thingAt finds it). A thing that cannot be tapped
 // where it is gets the view moved first: the camera's focus or pan when the page has them
 // (tools/playwright.mjs __kit), else a drag across the room, as a finger would. Tongs and +1 are
-// tapped on their buttons. Between taps it waits for the room to stop moving.
+// tapped on their buttons, or on the Basket full card when it is up (it comes a moment after the
+// basket fills with nothing that fits). Between taps it waits for the room to stop moving.
 // When the planner finds no win within its budget, it plays on step by step: a free thing that fits
 // an open cubby, else one for the next cubby, else one of a kind already waiting, else +1, else the
 // tongs on a thing that fits, asking the planner again every few picks (a smaller room solves
@@ -120,9 +121,21 @@ await session(async ({ browser, url }) => {
         if (!t.ok) throw new Error(`thing ${id} cannot be tapped (${t.why}) at ${t.x},${t.y}`);
         return t;
       };
+      // A choice on the Basket full card ('+1 slot', 'Tongs'), tapped as a player taps it.
+      const option = async text => {
+        const b = await page.locator('#card-opts button.opt', { hasText: text }).first().boundingBox().catch(() => null);
+        if (!b) throw new Error(`the Basket full card has no '${text}'`);
+        await tapAt(b.x + b.width / 2, b.y + b.height / 2);
+      };
       for (let guard = 0; guard < things * 3 + 20; guard++) {
+        // Stuck (the basket full, nothing free fits): the Basket full card comes a moment later and
+        // the room behind it takes no taps, so wait for it (unless the tongs are in hand: no card).
+        await page.waitForFunction(() => {
+          const c = window.cubby;
+          return c.mode !== 'play' || !window.__logic.stuck(c.game.st) || document.body.classList.contains('tongs-on');
+        }, null, { timeout: 3000, polling: 50 }).catch(() => {});
         const mode = await page.evaluate(() => window.cubby.mode);
-        if (mode !== 'play') break;
+        if (mode !== 'play' && mode !== 'stuck') break;
         if (!line.length) {
           // No line: ask the planner again every 5 picks (with a smaller budget), else pick by hand.
           if (sinceAsk >= 5) {
@@ -132,16 +145,19 @@ await session(async ({ browser, url }) => {
           }
           if (!line.length) {
             const m = await page.evaluate(STEP);
-            if (!m) { row.why = 'no pick left'; break; }
+            if (!m) { row.why = 'no pick left (the basket full, no +1 or tongs to use)'; break; }
             line = [m]; sinceAsk++;
           }
         }
         const move = line.shift();
         const before = await page.evaluate(() => window.cubby.game.moves.length);
         let t = null;
-        if (move.slot) await button('slot');
+        const onCard = mode === 'stuck';
+        if (move.slot) { if (onCard) await option('+1 slot'); else await button('slot'); }
         else {
-          if (move.tongs) await button('tongs');
+          if (move.tongs) { if (onCard) await option('Tongs'); else await button('tongs'); }
+          else if (onCard) throw new Error(`the Basket full card is up and the next move is a plain pick of ${move.id}`);
+          if (onCard) await settle(page, 1500, 60);
           t = await reach(move.id);
           await tapAt(t.x, t.y);
         }
@@ -165,7 +181,7 @@ await session(async ({ browser, url }) => {
       const end = await page.evaluate(() => { const g = window.cubby.game; return { mode: window.cubby.mode, tidy: g.st.tidy, total: window.cubby.total(), tongs: g.st.used.tongs, slot: g.st.used.slot }; });
       row.won = !!card && end.mode === 'won';
       row.helpers = `tongs ${end.tongs}, +1 ${end.slot}`;
-      if (!row.won) row.why ||= `${end.tidy}/${end.total} put away, mode ${end.mode}, ${card ? 'card' : 'no win card'}`;
+      if (!row.won) row.why = `${row.why ? row.why + ': ' : ''}${end.tidy}/${end.total} put away, mode ${end.mode}, ${card ? 'card' : 'no win card'}`;
       else row.card = card;
       row.camera = view.pan || view.zoom || view.focus ? `focus ${view.focus ? 'yes' : 'no'}, pan ${view.pan ? 'yes' : 'no'}` : 'no camera API';
     } catch (e) {
@@ -180,5 +196,6 @@ await session(async ({ browser, url }) => {
     console.log(`L${String(n).padStart(2)} ${row.won ? 'WON ' : 'LOST'} ${String(row.picks).padStart(3)} moves  ${row.seconds.toFixed(1).padStart(6)} s  helpers: ${row.helpers || '-'}  view moves ${row.viewMoves}  (${row.plan}${row.camera ? '; ' + row.camera : ''})${row.why ? '  WHY: ' + row.why : ''}`);
   }
 });
-console.log(`${rows.filter(r => r.won).length} of ${rows.length} rooms won, the win card shown each time`);
+const wins = rows.filter(r => r.won).length;
+console.log(`${wins} of ${rows.length} rooms won${wins ? `, the win card shown for ${wins === rows.length ? 'each' : 'each won one'}` : ''}`);
 process.exitCode = bad ? 1 : 0;

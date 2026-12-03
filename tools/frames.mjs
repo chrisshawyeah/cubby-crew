@@ -37,7 +37,7 @@ await session(async ({ browser, url }) => {
     window.requestAnimationFrame = cb => { queue.push(cb); return queue.length; };
     window.cancelAnimationFrame = () => {};
     performance.now = () => (base || (base = wall())) + t;
-    window.__js = []; window.__drawn = [];
+    window.__js = []; window.__drawn = []; window.__finish = [];
     // Work put off to a timer (the lamp thinks in a setTimeout after a frame) runs between frames,
     // on the page's one thread all the same: each timer callback is timed too.
     const later = window.setTimeout.bind(window);
@@ -57,6 +57,7 @@ await session(async ({ browser, url }) => {
       const room = document.getElementById('room');
       const gl = room.getContext('webgl2') || room.getContext('webgl');
       gl?.finish();
+      window.__finish.push(wall() - t1); // the 3D room's part of the wait (the rest is the effects layer's)
       document.getElementById('fx')?.getContext('2d')?.getImageData(0, 0, 1, 1);
       window.__js.push(t1 - t0);
       window.__drawn.push(wall() - t0);
@@ -88,7 +89,7 @@ await session(async ({ browser, url }) => {
   const frames = k => page.evaluate(k => { for (let i = 0; i < k; i++) window.__frame(1000 / 60); }, k);
   // The level's start: the room lands (and whatever the start shows).
   await frames(60);
-  const start = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0) }));
+  const start = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0), finish: window.__finish.splice(0) }));
 
   // One pick: a free thing that fits an open cubby first, else one the basket has room for; tapped
   // where the stage shows it, through the page's own tap (as the pointerup handler calls it).
@@ -122,7 +123,7 @@ await session(async ({ browser, url }) => {
     await frames(10);
   }
   await page.waitForTimeout(50); // timers the last frames set off have run
-  const play = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0), timers: window.__timers.splice(0), mode: window.cubby.mode, tidy: window.cubby.game.st.tidy, total: window.cubby.total() }));
+  const play = await page.evaluate(() => ({ js: window.__js.splice(0), drawn: window.__drawn.splice(0), finish: window.__finish.splice(0), timers: window.__timers.splice(0), mode: window.cubby.mode, tidy: window.cubby.game.st.tidy, total: window.cubby.total() }));
   const sorted = a => a.slice().sort((x, y) => x - y);
   const at = (s, q) => s[Math.min(s.length - 1, Math.floor(q * s.length))] || 0;
   const stats = ms => {
@@ -148,7 +149,7 @@ await session(async ({ browser, url }) => {
   console.log(`  timer callbacks between frames: ${play.timers.length}, p95 ${tm.p95.toFixed(1)} max ${tm.max.toFixed(1)} ms, ${tm.over16} over 16 ms`);
   // The slowest busy frames, and what ran between frames just before each (a tap or the lamp).
   const worst = play.drawn.map((d, i) => [i, d]).sort((a, b) => b[1] - a[1]).slice(0, 5);
-  console.log(`  slowest busy frames: ${worst.map(([i, d]) => `#${i} JS ${play.js[i].toFixed(1)} drawn ${d.toFixed(1)} ms${events.has(i) ? ` (just after a ${events.get(i)})` : ''}`).join('; ')}`);
+  console.log(`  slowest busy frames: ${worst.map(([i, d]) => `#${i} JS ${play.js[i].toFixed(1)} drawn ${d.toFixed(1)} ms (3D finish ${play.finish[i].toFixed(1)})${events.has(i) ? ` (just after a ${events.get(i)})` : ''}`).join('; ')}`);
   const p95 = stats(play.js).p95;
   if (p95 > BUDGET_P95) { console.log(`FAIL: busy p95 JS ${p95.toFixed(2)} ms is over ${BUDGET_P95} ms`); fail = true; }
 });
