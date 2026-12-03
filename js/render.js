@@ -13,7 +13,14 @@ import { rest } from './rest.js';
 const SHADE = 0.8;               // how dark a covered thing is (it also takes on a cool lilac)
 const GRAVITY = 30;
 const TAP_SLOP = 30;             // pixels: a tap that misses every thing takes the nearest free one this close
-const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// Whether the player asked for reduced motion. The query is made once per window and kept (its
+// `matches` follows the setting live), so a glowing frame asks without making a new query object.
+let motionOf = null, motion = null;
+const calm = () => {
+  const w = globalThis.window;
+  if (w !== motionOf) { motionOf = w; motion = w?.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null; }
+  return !!motion?.matches;
+};
 const tmpM = new THREE.Matrix4(), tmpC = new THREE.Color(), white = new THREE.Color('#ffffff');
 const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
