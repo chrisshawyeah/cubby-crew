@@ -40,6 +40,14 @@ test('within a level no two kinds share a main colour, so shape and colour both 
 // 2026, a laptop's cubbies down the left and its basket and helpers down the right): a phone of 390
 // by 844, a laptop of 1280 by 800 and a short laptop of 1280 by 600.
 const STAGES = { phone: [390, 511], laptop: [691, 718], 'short-laptop': [691, 527] };
+// On each, the zoom buttons' column stands over the room's right side, 44 px wide and 8 px in, and the
+// room is framed beside it with a 6 px gap (js/main.js fitSafe, js/render.js setSafe).
+const BUTTONS = 58;
+// Whether a point the camera projected shows in the part of the screen no button covers.
+const inSafe = (s, v) => v.x >= -1 + 2 * s.safe.l / s.w - 1e-9 && v.x <= 1 - 2 * s.safe.r / s.w + 1e-9 &&
+  v.y >= -1 + 2 * s.safe.b / s.h - 1e-9 && v.y <= 1 - 2 * s.safe.t / s.h + 1e-9;
+// That part's middle, where the camera's aim shows, in the camera's -1..1 screen units.
+const safeMid = s => [(s.safe.l - s.safe.r) / s.w, (s.safe.b - s.safe.t) / s.h];
 
 // js/render.js imports three.js by its bare name, as the page's import map gives it; here that name
 // points at the vendored copy, so the room's own camera and taps can be checked without a browser.
@@ -58,6 +66,7 @@ function room(spec, [w, h]) {
     world: new THREE.Group(), sun: lights(new THREE.Scene()),
     shadow: new THREE.Mesh(), yaw: Math.PI / 4, glowId: -1, glowUntil: 0, shakes: new Map(), time: 0,
   });
+  s.setSafe(0, BUTTONS, 0, 0);
   const L = deal(spec);
   s.setLevel(L, spec, start(L));
   return s;
@@ -68,7 +77,7 @@ const whole = s => (s.look(s.yaw, 1, 0, 0), s);
 
 // The top corners of each thing's box are projected through the stage's real camera at every turn, so a wrong
 // reach(), a stack resting at the wrong height or a framing that ignores the stack all fail here.
-test('zoomed all the way out, every room shows its tallest stack whole, at every turn, at each size verify checks', () => {
+test('zoomed all the way out, every room shows every thing whole and clear of the zoom buttons, at every turn, at each size verify checks', () => {
   const v = new THREE.Vector3();
   for (const spec of LEVELS) {
     for (const [id, size] of Object.entries(STAGES)) {
@@ -76,9 +85,10 @@ test('zoomed all the way out, every room shows its tallest stack whole, at every
       for (let k = 0; k < 24; k++) {
         s.turn(Math.PI / 12);
         let most = -Infinity;
-        for (const t of s.level.things) for (const x of [s.runs[t.id].box.x0, s.runs[t.id].box.x1]) for (const z of [s.runs[t.id].box.z0, s.runs[t.id].box.z1]) {
-          v.set(s.cellX(t) + x, s.y[t.id] + s.runs[t.id].box.y1, s.cellZ(t) + z).project(s.camera);
+        for (const t of s.level.things) for (const x of [s.runs[t.id].box.x0, s.runs[t.id].box.x1]) for (const z of [s.runs[t.id].box.z0, s.runs[t.id].box.z1]) for (const y of [0, s.runs[t.id].box.y1]) {
+          v.set(s.cellX(t) + x, s.y[t.id] + y, s.cellZ(t) + z).project(s.camera);
           most = Math.max(most, v.y);
+          assert.ok(inSafe(s, v), `${spec.name} on the ${id}, turn ${k}: thing ${t.id} has a corner at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), under the zoom buttons or off the screen`);
         }
         // The view's top edge is at 1.
         assert.ok(most <= 1, `${spec.name} on the ${id}, turn ${k}: the top of a thing at ${most.toFixed(3)}, past the view's top`);
@@ -111,7 +121,7 @@ test('at the start view every floor cell is at least 44 pixels across on the pho
             s.look(yaw, zoom, cx, cz);
             for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
               v.set(cx + dx, 0, cz + dz).project(s.camera);
-              assert.ok(Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, `${spec.name} on the ${id}, zoom ${zoom.toFixed(2)}, turn ${k}: cell (${x}, ${z}) panned to shows its corner at (${v.x.toFixed(2)}, ${v.y.toFixed(2)}), off the screen`);
+              assert.ok(inSafe(s, v), `${spec.name} on the ${id}, zoom ${zoom.toFixed(2)}, turn ${k}: cell (${x}, ${z}) panned to shows its corner at (${v.x.toFixed(2)}, ${v.y.toFixed(2)}), off the screen or under the zoom buttons`);
             }
           }
         }
@@ -140,8 +150,10 @@ test('the zoom stays between the whole room and its closest, and a drag never ta
           at.copy(s.camera.position).addScaledVector(ray, -s.camera.position.y / ray.y);
           assert.ok(Math.abs(at.x) <= W / 2 + 1 && Math.abs(at.z) <= D / 2 + 1, `${spec.name} on the ${id}, dragged (${dx}, ${dy}) at turn ${turn}: the middle of the screen is over (${at.x.toFixed(1)}, ${at.z.toFixed(1)}), off the floor`);
           // The middle of the whole room's frame (its aim) shows no further out than the zoom allows.
+          // (Measured from the middle of the part no button covers, which the frame fills at zoom 1.)
           v.set(0, LIFT, 0).project(s.camera);
-          assert.ok(Math.abs(v.x) <= s.zoom - 1 + 1e-6 && Math.abs(v.y) <= s.zoom - 1 + 1e-6, `${spec.name} on the ${id}, dragged (${dx}, ${dy}): the screen runs past the room's frame`);
+          const [mx, my] = safeMid(s);
+          assert.ok(Math.abs(v.x - mx) <= (s.zoom - 1) * s.sw / s.w + 1e-6 && Math.abs(v.y - my) <= (s.zoom - 1) * s.sh / s.h + 1e-6, `${spec.name} on the ${id}, dragged (${dx}, ${dy}): the screen runs past the room's frame`);
         }
       }
       s.zoomAt(1e-4, w / 2, h / 2);
@@ -159,14 +171,15 @@ test('the zoom stays between the whole room and its closest, and a drag never ta
 // at every turn, so a corner of the floor is checked too: turning the room by an angle shows it where
 // the view before the turn showed that corner turned the other way. Checked at the start view and
 // zoomed all the way out.
-test('straight after the room is built or turned, the camera aims at the middle of the view and shows the new turn', () => {
+test('straight after the room is built or turned, the camera aims at the middle of the view beside the zoom buttons and shows the new turn', () => {
   for (const s of [room(LEVELS[0], STAGES.phone), whole(room(LEVELS.at(-1), STAGES.phone))]) {
     const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     for (const dYaw of [0, 1.2, -2.5]) {
       const before = s.camera.clone();
       if (dYaw) s.turn(dYaw);
       v.set(0, LIFT, 0).project(s.camera);
-      assert.ok(Math.hypot(v.x, v.y) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)})`);
+      const [mx, my] = safeMid(s);
+      assert.ok(Math.hypot(v.x - mx, v.y - my) < 1e-6, `after turning ${dYaw}: the aim shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), not (${mx.toFixed(3)}, ${my.toFixed(3)})`);
       const was = new THREE.Vector3(1, 0, 1).applyAxisAngle(up, -dYaw).project(before);
       v.set(1, 0, 1).project(s.camera);
       assert.ok(Math.hypot(v.x - was.x, v.y - was.y) < 1e-6, `after turning ${dYaw}: the corner shows at (${v.x.toFixed(3)}, ${v.y.toFixed(3)}), not (${was.x.toFixed(3)}, ${was.y.toFixed(3)})`);

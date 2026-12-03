@@ -9,6 +9,7 @@ import { ROOMS, KINDS, heightOf, thingBox, furniture } from './models.js';
 import { build, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE } from './toon.js';
 import { PITCH, WALL_H, LIFT, V, frame, reach } from './view.js';
 import { outer, wallReach, MIN_TAP, MIN_CLICK, MAX_ZOOM } from './view.js';
+const NO_INSET = Object.freeze({ l: 0, r: 0, t: 0, b: 0 });
 
 const SHADE = 0.8;               // how dark a covered thing is (it also takes on a cool lilac)
 const GRAVITY = 30;
@@ -248,16 +249,35 @@ export class Stage {
     if (!this.W) return;
     const size = outer([this.W, this.D]);
     const top = Math.max(this.top ?? 0, wallReach(size, OUTLINE));
-    const { halfW, halfH } = frame(this.w, this.h, size, top);
+    // Framed in the safe part of the canvas (setSafe()): the camera still draws the whole canvas, but
+    // its aim shows at the safe part's middle and the whole room fits inside that part.
+    const { l, r, t, b } = this.safe ?? NO_INSET;
+    this.sw = Math.max(1, this.w - l - r); this.sh = Math.max(1, this.h - t - b);
+    const { halfW, halfH } = frame(this.sw, this.sh, size, top);
     this.halfW = halfW; this.halfH = halfH;
-    Object.assign(this.camera, { left: -halfW, right: halfW, top: halfH, bottom: -halfH });
+    const u = 2 * halfW / this.sw; // world units a pixel at zoom 1 (frame() keeps them square)
+    Object.assign(this.camera, { left: -halfW - l * u, right: halfW + r * u, top: halfH + t * u, bottom: -halfH - b * u });
     // A floor cell under a finger needs MIN_TAP pixels, under a mouse MIN_CLICK (set by the tests).
     this.least ??= globalThis.matchMedia?.('(pointer: coarse)').matches === false ? MIN_CLICK : MIN_TAP;
-    this.zStart = Math.max(1, this.least * 2 * halfW / this.w);
+    this.zStart = Math.max(1, this.least * 2 * halfW / this.sw);
     this.zMax = this.zStart * MAX_ZOOM;
     this.glideT = this.glideDur = 0;
     if (this.framed !== this.level) { this.framed = this.level; this.home(); return; }
     this.look(this.yaw, this.moved ? this.zoom : this.zStart, this.gx, this.gz);
+  }
+
+  // The part of the canvas no button stands over, as CSS pixels in from its left, right, top and bottom
+  // (the page measures its zoom buttons' column): the room is framed whole, aimed and panned inside
+  // it, so no playable thing is left under a button when the room shows whole, and a pan brings any
+  // thing out from under one. Each inset is kept under a third of its side.
+  setSafe(l, r, t, b) {
+    const cap = (v, side) => Math.max(0, Math.min(v || 0, (side || 0) / 3));
+    l = cap(l, this.w); r = cap(r, this.w); t = cap(t, this.h); b = cap(b, this.h);
+    const s = this.safe;
+    if (s && s.l === l && s.r === r && s.t === t && s.b === b) return;
+    this.safe = { l, r, t, b };
+    this.viewDirty = true;
+    this.fit();
   }
 
   place() {
@@ -321,7 +341,7 @@ export class Stage {
 
   // Pan by a drag of (dx, dy) pixels: the room follows the finger.
   pan(dx, dy) {
-    const upp = 2 * this.halfW / this.zoom / this.w;
+    const upp = 2 * this.halfW / this.zoom / (this.sw ?? this.w);
     this.shift(-dx * upp, dy * upp, this.zoom);
   }
 
@@ -329,8 +349,9 @@ export class Stage {
   zoomAt(f, px, py) {
     const r = this.canvas.getBoundingClientRect();
     const z1 = Math.min(this.zMax, Math.max(1, this.zoom * f)), k = 1 / this.zoom - 1 / z1;
-    // The point, from the middle of the screen at zoom 1, in world units along the screen's x and up.
-    this.shift(((px - r.left) / r.width * 2 - 1) * this.halfW * k, (1 - (py - r.top) / r.height * 2) * this.halfH * k, z1);
+    const { l, t } = this.safe ?? NO_INSET, sw = this.sw ?? r.width, sh = this.sh ?? r.height;
+    // The point, from the middle of the safe part at zoom 1, in world units along the screen's x and up.
+    this.shift(((px - r.left - l) / sw * 2 - 1) * this.halfW * k, (1 - (py - r.top - t) / sh * 2) * this.halfH * k, z1);
   }
 
   // Move the middle of the screen by (dx, dy) world units along the screen's x and up, at zoom z: a
@@ -347,10 +368,11 @@ export class Stage {
   // Glide so a spot on the floor (gx, gz) is at the middle of the screen (the lamp's pick, off screen).
   panTo(gx, gz) { this.glide(this.yaw, this.zoom, gx, gz); }
 
-  // Whether a thing's middle shows on the screen, at least `inset` pixels in from its edges.
+  // Whether a thing's middle shows in the safe part of the screen (setSafe()), at least `inset` pixels
+  // in from its edges.
   shows(id, inset = 0) {
-    const p = this.screenOf(id), r = this.canvas.getBoundingClientRect();
-    return p.x >= r.left + inset && p.x <= r.right - inset && p.y >= r.top + inset && p.y <= r.bottom - inset;
+    const p = this.screenOf(id), r = this.canvas.getBoundingClientRect(), { l, r: rr, t, b } = this.safe ?? NO_INSET;
+    return p.x >= r.left + l + inset && p.x <= r.right - rr - inset && p.y >= r.top + t + inset && p.y <= r.bottom - b - inset;
   }
   // The zoom as the page shows it: 1 at the start view.
   get zoomShown() { return this.zoom / this.zStart; }

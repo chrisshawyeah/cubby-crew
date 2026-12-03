@@ -753,7 +753,7 @@ function wire() {
   const setSound = on => { sound.on = on; buzz.on = on; snd.setAttribute('aria-pressed', String(on)); store.set('sound', on); };
   setSound(store.get('sound') !== false);
   snd.addEventListener('click', () => { sound.unlock(); setSound(!sound.on); });
-  window.addEventListener('resize', () => { fx.resize(); stage?.resize(); drawBasket(); });
+  window.addEventListener('resize', () => { fx.resize(); stage?.resize(); fitSafe(); drawBasket(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { if (!$('rooms-page').hidden) $('rooms-close').click(); else if (tongsOn) setTongs(false); }
     // No undo behind the room list: the room it would change is out of sight.
@@ -778,6 +778,20 @@ function viewKey(e) {
   else if (PAN_KEYS[e.key]) stage.pan(PAN_KEYS[e.key][0] * 60, PAN_KEYS[e.key][1] * 60);
   else return;
   e.preventDefault();
+}
+
+// The zoom buttons' column stands over the room's canvas: the room is framed beside it (js/render.js
+// setSafe), so no playable thing sits under a button when the room shows whole, and a pan can bring
+// any thing out from under one. The column's width and a gap off the side it stands on.
+function fitSafe() {
+  const v = document.querySelector('.view-ctl')?.getBoundingClientRect();
+  if (!stage || !v) return;
+  const c = stage.canvas.getBoundingClientRect();
+  let l = 0, r = 0;
+  if (v.width && v.height && v.bottom > c.top && v.top < c.bottom && v.right > c.left && v.left < c.right) {
+    if (v.left + v.width / 2 > c.left + c.width / 2) r = c.right - v.left + 6; else l = v.right - c.left + 6;
+  }
+  stage.setSafe(Math.round(l), Math.round(r), 0, 0);
 }
 
 // The zoom as the page shows it (1x at the start view), and which zoom buttons can do anything. Set
@@ -825,6 +839,7 @@ async function loadStage() {
     const { Stage } = await import('./render.js');
     stage = new Stage($('room'));
     stage.onView = drawView;
+    fitSafe();
     stage.setLevel(level, spec, game.st);
     paint();
     drawTools();
