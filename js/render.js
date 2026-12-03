@@ -122,7 +122,11 @@ export class Stage {
     // Four walls at the floor's outer edge; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {
       const along = side < 2 ? FD : FW;
-      const g = this.solid(wallParts(along, room), [Q, -Q, 0, Math.PI][side]);
+      const turn = [Q, -Q, 0, Math.PI][side];
+      const g = this.solid(wallParts(along, room), turn);
+      // The paper's pattern is paint on the plaster: filled, with no outline of its own.
+      const paint = paper(along, room);
+      if (paint) g.add(new THREE.Mesh(paint.applyMatrix4(new THREE.Matrix4().makeRotationY(turn)), this.mat));
       const t = 0.1;
       if (side === 0) g.position.set(-FW / 2 - t, 0, 0);
       if (side === 1) g.position.set(FW / 2 + t, 0, 0);
@@ -362,13 +366,16 @@ export class Stage {
   // up, 0.26 round with a tube of 0.16 on seven sides, js/models.js), 0.12 across from its middle.
   // Only a doughnut has a hole: the empty corner of another thing's box (a sock's, above its foot) is
   // not that thing. -1 for none.
+  // The ray is in the hole from where it comes down through the top of the ring (0.32 up): what it
+  // meets after that (the top of a thing beneath that rises into the hole, now that things rest on
+  // their models' real shapes, js/rest.js) is seen through the hole, so it is still the doughnut's.
   hollow(dist) {
     const { origin: o, direction: d } = this.raycaster.ray;
     let best = -1;
     for (const t of this.level.things) {
       if (this.gone[t.id] || t.kind !== 'donut') continue;
-      const s = ((this.y[t.id] ?? 0) + 0.16 - o.y) / d.y;
-      if (s < dist && Math.hypot(o.x + s * d.x - this.cellX(t), o.z + s * d.z - this.cellZ(t)) < 0.12) { dist = s; best = t.id; }
+      const y = this.y[t.id] ?? 0, s = (y + 0.16 - o.y) / d.y, top = (y + 0.32 - o.y) / d.y;
+      if (top < dist && Math.hypot(o.x + s * d.x - this.cellX(t), o.z + s * d.z - this.cellZ(t)) < 0.12) { dist = top; best = t.id; }
     }
     return best;
   }
@@ -522,4 +529,58 @@ export function wallParts(along, room) {
     { s: ['box', 0.05, 0.6, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
     { s: ['box', Math.min(1.1, along * 0.3) + 0.02, 0.05, 0.24, 0.02], c: 'white', p: [0.1, 0.98, 0] },
   ];
+}
+
+// The wall's paper (the room's `pattern` in its `accent`, js/models.js ROOMS): flat shapes painted a
+// hair in front of the plaster's face (0.08), between the rail over the panelling (0.555) and the
+// capping rail (1.46), within the wall's own length (a piece past it would show at an open corner)
+// and off the window's frame. Along x, facing +z, as wallParts; null for a room with none.
+export const PAPER = { y0: 0.575, y1: 1.44, z: 0.084 };
+export function paper(along, room) {
+  const kind = room.pattern;
+  if (!kind || !room.accent) return null;
+  const { y0, y1, z } = PAPER, half = along / 2 - 0.02;
+  const winW = Math.min(1.3, along * 0.36) / 2 + 0.04, win = [0.1 - winW, 0.1 + winW, 0.98 - 0.41, 0.98 + 0.41];
+  const pos = [], idx = [];
+  // A rectangle (cut to the paper) or a disc of radius r, unless it would touch the window's frame.
+  const shape = (x0, x1, ya, yb, r = 0) => {
+    x0 = Math.max(x0, -half); x1 = Math.min(x1, half); ya = Math.max(ya, y0); yb = Math.min(yb, y1);
+    if (x1 - x0 < 0.01 || yb - ya < 0.01) return;
+    if (x1 > win[0] && x0 < win[1] && yb > win[2] && ya < win[3]) return;
+    const base = pos.length / 3;
+    if (!r) {
+      pos.push(x0, ya, z, x1, ya, z, x1, yb, z, x0, yb, z);
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      return;
+    }
+    const cx = (x0 + x1) / 2, cy = (ya + yb) / 2, n = 10;
+    pos.push(cx, cy, z);
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; pos.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r, z); }
+    for (let i = 0; i < n; i++) idx.push(base, base + 1 + i, base + 1 + (i + 1) % n);
+  };
+  const H = y1 - y0;
+  if (kind === 'stripes') for (let x = -half; x < half; x += 0.32) shape(x + 0.1, x + 0.22, y0, y1);
+  else if (kind === 'planks') for (let x = -half + 0.26; x < half; x += 0.26) shape(x - 0.014, x + 0.014, y0, y1);
+  else if (kind === 'dots') {
+    const rows = Math.max(2, Math.round(H / 0.29));
+    for (let j = 0; j < rows; j++) {
+      const cy = y0 + (j + 0.5) * H / rows;
+      for (let x = -half + (j % 2 ? 0.3 : 0.15); x < half - 0.06; x += 0.3) shape(x - 0.055, x + 0.055, cy - 0.055, cy + 0.055, 0.055);
+    }
+  } else if (kind === 'tiles' || kind === 'bricks') {
+    const [bw, bh, gap] = kind === 'tiles' ? [0.28, 0.28, 0.035] : [0.36, 0.15, 0.035];
+    const rows = Math.max(2, Math.round(H / (bh + gap)));
+    const rh = H / rows;
+    for (let j = 0; j < rows; j++) {
+      const off = kind === 'bricks' && j % 2 ? bw / 2 : 0;
+      for (let x = -half - off; x < half; x += bw + gap) shape(x + gap / 2, x + bw + gap / 2, y0 + j * rh + gap / 2, y0 + (j + 1) * rh - gap / 2);
+    }
+  } else return null;
+  if (!idx.length) return null;
+  const g = new THREE.BufferGeometry(), count = pos.length / 3, c = new THREE.Color(room.accent);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(count).fill([0, 0, 1]).flat(), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(count).fill([c.r, c.g, c.b]).flat(), 3));
+  g.setIndex(idx);
+  return g;
 }
