@@ -416,3 +416,33 @@ test('every line the planner finds wins when played through the rules, the quick
   assert.deepEqual(bad, [], 'a line that does not win');
   assert.ok(wins >= 20 && quick >= 3, `only ${wins} wins, ${quick} by quick plays`);
 });
+
+test('the lamp worker (js/lamp.js) answers as hint() does, for a level and boards sent as messages', async () => {
+  // The worker's side, without a browser: `self` stands in for the worker's global, and each
+  // message goes through structuredClone as postMessage would send it.
+  const out = [];
+  const prev = globalThis.self;
+  globalThis.self = { postMessage: m => out.push(structuredClone(m)) };
+  try {
+    await import('../js/lamp.js');
+    const send = m => globalThis.self.onmessage({ data: structuredClone(m) });
+    const level = deal(LEVELS[5]);
+    send({ type: 'hint', ask: 0, board: {} });
+    assert.equal(out.pop().type, 'error', 'a board before its level');
+    send({ type: 'level', level });
+    const r = rng(7);
+    let st = start(level);
+    for (let k = 1; k <= 4 && !won(st); k++) {
+      for (let i = 0; i < 8; i++) {
+        const fr = freeThings(st).filter(id => fits(st, id) || !basketFull(st));
+        if (!fr.length) break;
+        st = pick(st, fr[Math.floor(r() * fr.length)]).st;
+      }
+      const { level: _, ...board } = st;
+      send({ type: 'hint', ask: k, board });
+      assert.deepEqual(out.pop(), { type: 'hint', ask: k, hint: hint(st) });
+    }
+  } finally {
+    globalThis.self = prev;
+  }
+});
