@@ -355,20 +355,21 @@ function rot([x, y, z], [ax, ay, az]) {
 export const thingBox = (kind, turn = 0) => partsBox(KINDS[kind].parts(), turn * Q);
 
 // The room's look, one per level's `room`: floor tiles, walls and their trim, and a piece of
-// furniture in the cells the level keeps clear (`keep`).
+// furniture in the cells the level keeps clear (`keep`). `pattern` is the walls' paper above the
+// band ('stripes', 'dots', 'tiles', 'bricks' or 'planks'), drawn in `accent` on the `wall` colour.
 export const ROOMS = {
-  bedroom: { floor: ['#f6d2a2', '#ecc28e'], wall: '#fff0d9', trim: '#ff9e8a', furniture: 'bed' },
-  playroom: { floor: ['#bfe6ff', '#a9dafb'], wall: '#fff3c4', trim: '#ffb347', furniture: 'chest' },
-  kitchen: { floor: ['#fffaf0', '#ffd6c2'], wall: '#dff7ec', trim: '#5cc9a7', furniture: 'counter' },
-  bathroom: { floor: ['#dff2ff', '#bfe3fb'], wall: '#f3fbff', trim: '#62b8f2', furniture: 'tub' },
-  study: { floor: ['#e8c193', '#dbb27f'], wall: '#efe6ff', trim: '#a982f0', furniture: 'desk' },
-  garage: { floor: ['#d9dde8', '#c9ceda'], wall: '#f0f2f7', trim: '#7f89a6', furniture: 'bench' },
-  laundry: { floor: ['#e4d8ff', '#d6c7fb'], wall: '#f3faff', trim: '#ff8fb2', furniture: 'washer' },
-  attic: { floor: ['#f0d3a8', '#e6c595'], wall: '#f9e4c6', trim: '#c27d45', furniture: 'trunk' },
-  studio: { floor: ['#fdf0dc', '#f4e0c2'], wall: '#fffaf0', trim: '#ff9324', furniture: 'easel' },
-  greenhouse: { floor: ['#d2f0c8', '#bfe6b3'], wall: '#eefcef', trim: '#3fb85f', furniture: 'planter' },
-  beach: { floor: ['#ffe7ae', '#f8d995'], wall: '#e2f6ff', trim: '#22c3b4', furniture: 'surf' },
-  treehouse: { floor: ['#ecc690', '#e0b87e'], wall: '#f6e2c2', trim: '#3f9f55', furniture: 'ladder' },
+  bedroom: { floor: ['#f6d2a2', '#ecc28e'], wall: '#fff0d9', trim: '#ff9e8a', furniture: 'bed', pattern: 'stripes', accent: '#ffd9cf' },
+  playroom: { floor: ['#bfe6ff', '#a9dafb'], wall: '#fff3c4', trim: '#ffb347', furniture: 'chest', pattern: 'dots', accent: '#ffe08a' },
+  kitchen: { floor: ['#fffaf0', '#ffd6c2'], wall: '#dff7ec', trim: '#5cc9a7', furniture: 'counter', pattern: 'tiles', accent: '#bfeedd' },
+  bathroom: { floor: ['#dff2ff', '#bfe3fb'], wall: '#f3fbff', trim: '#62b8f2', furniture: 'tub', pattern: 'tiles', accent: '#d4eeff' },
+  study: { floor: ['#e8c193', '#dbb27f'], wall: '#efe6ff', trim: '#a982f0', furniture: 'desk', pattern: 'stripes', accent: '#e0d2ff' },
+  garage: { floor: ['#d9dde8', '#c9ceda'], wall: '#f0f2f7', trim: '#7f89a6', furniture: 'bench', pattern: 'bricks', accent: '#dde1ea' },
+  laundry: { floor: ['#e4d8ff', '#d6c7fb'], wall: '#f3faff', trim: '#ff8fb2', furniture: 'washer', pattern: 'dots', accent: '#dcefff' },
+  attic: { floor: ['#f0d3a8', '#e6c595'], wall: '#f9e4c6', trim: '#c27d45', furniture: 'trunk', pattern: 'planks', accent: '#efd2aa' },
+  studio: { floor: ['#fdf0dc', '#f4e0c2'], wall: '#fffaf0', trim: '#ff9324', furniture: 'easel', pattern: 'dots', accent: '#ffe2c0' },
+  greenhouse: { floor: ['#d2f0c8', '#bfe6b3'], wall: '#eefcef', trim: '#3fb85f', furniture: 'planter', pattern: 'stripes', accent: '#d7f5d9' },
+  beach: { floor: ['#ffe7ae', '#f8d995'], wall: '#e2f6ff', trim: '#22c3b4', furniture: 'surf', pattern: 'stripes', accent: '#c8ecff' },
+  treehouse: { floor: ['#ecc690', '#e0b87e'], wall: '#f6e2c2', trim: '#3f9f55', furniture: 'ladder', pattern: 'planks', accent: '#ebcfa3' },
 };
 
 // The room's piece of furniture as parts, in cells from the corner of the first cell the level keeps

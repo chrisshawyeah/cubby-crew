@@ -265,3 +265,10 @@ test('a room\'s decoration costs at most 60,000 triangles', () => {
     assert.ok(n <= 60000, `${room}: ${n} triangles`);
   }
 });
+
+test('every room names a wallpaper pattern and its colour', () => {
+  for (const [key, room] of Object.entries(ROOMS)) {
+    assert.ok(['stripes', 'dots', 'tiles', 'bricks', 'planks'].includes(room.pattern), `${key}: pattern ${room.pattern}`);
+    assert.match(room.accent, /^#[0-9a-f]{6}$/, `${key}: accent ${room.accent}`);
+  }
+});
