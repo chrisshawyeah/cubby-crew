@@ -333,15 +333,21 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000, quick = false 
 
   let roomHash = 0;
   for (let i = 0; i < n; i++) if (inRoom[i]) roomHash ^= P.zob[i];
+  // The free things (in the room, nothing on them) as bits too, kept up as things leave and come
+  // back, so a board's free things are found without looking at every thing.
+  const FW = (n + 31) >> 5, freeW = new Int32Array(FW);
+  for (let i = 0; i < n; i++) if (inRoom[i] && !cover[i]) freeW[i >> 5] |= 1 << (i & 31);
   const leave = id => {
     inRoom[id] = 0; words[id >> 4] ^= 1 << (id & 15); roomHash ^= P.zob[id];
-    for (let a = underS[id]; a < underS[id + 1]; a++) cover[underF[a]]--;
+    freeW[id >> 5] &= ~(1 << (id & 31));
+    for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (--cover[j] === 0 && inRoom[j]) freeW[j >> 5] |= 1 << (j & 31); }
     for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]--;
   };
   const back = id => {
     inRoom[id] = 1; words[id >> 4] ^= 1 << (id & 15); roomHash ^= P.zob[id];
-    for (let a = underS[id]; a < underS[id + 1]; a++) cover[underF[a]]++;
+    for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (++cover[j] === 1) freeW[j >> 5] &= ~(1 << (j & 31)); }
     for (let a = overS[id]; a < overS[id + 1]; a++) below[overF[a]]++;
+    if (!cover[id]) freeW[id >> 5] |= 1 << (id & 31);
   };
   // pick() and settle(), on the counts.
   const fitK = new Int32Array(K);
@@ -442,8 +448,8 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000, quick = false 
     // (in order of id when alike: a steady sort).
     const base = d * n;
     let cnt = 0;
-    for (let id = 0; id < n; id++) {
-      if (!inRoom[id] || cover[id]) continue;
+    for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+      const id = (w << 5) | (31 - Math.clz32(bits & -bits)); // the free things, in order of id
       const k = kind[id], fit = fitK[k] >= 0;
       if (!fit && full) continue;
       let frees = 0;
@@ -495,8 +501,9 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000, quick = false 
       const full = bLen >= slots;
       let best = -1, bestSc = -1e9;
       // A thing that fits: one that something else rests on or that uncovers the most, first.
-      for (let id = 0; id < n; id++) {
-        if (!inRoom[id] || cover[id] || fitK[kind[id]] < 0) continue;
+      for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+        const id = (w << 5) | (31 - Math.clz32(bits & -bits));
+        if (fitK[kind[id]] < 0) continue;
         let frees = 0;
         for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
         const sc = (below[id] > 0 ? 40 : 0) + frees * 10 + rand() * ROLL_FIT;
@@ -525,8 +532,8 @@ export function solve(st0, { tongs = 0, slot = 0, limit = 200000, quick = false 
           }
           for (let i = 0; i < sp; i++) { const y = dig[i]; if (!cover[y] && cost < digCost[y]) digCost[y] = cost; }
         }
-        for (let id = 0; id < n; id++) {
-          if (!inRoom[id] || cover[id]) continue;
+        for (let w = 0; w < FW; w++) for (let bits = freeW[w]; bits; bits &= bits - 1) {
+          const id = (w << 5) | (31 - Math.clz32(bits & -bits));
           let frees = 0;
           for (let a = underS[id]; a < underS[id + 1]; a++) { const j = underF[a]; if (inRoom[j] && cover[j] === 1) frees++; }
           const k = kind[id];
