@@ -1217,6 +1217,23 @@ const LAYOUT = {
     [2, a - 0.7, PIECE.picture(0.4, 0.5, 'white', 'sky', 'boat'), 1.22, 0.01],
     [0, b + C, PIECE.plant('sky', ['green', 'leaf'], 0.8), 0, C],
   ],
+  study: (a, b) => [
+    [2, -a + 1.0, PIECE.desk('tan', 'brown', SMALL.lamp('purple')), 0, 0.06],
+    [2, (-a + 1.45) / 2, PIECE.picture(0.6, 0.45, 'brown', 'cream', 'map'), 1.0, 0.01],
+    [2, 0.5, PIECE.window(1.0, 'purple'), 0, 0.01],
+    [2, a - 0.6, PIECE.bookcase(1.0, 'brown'), 0, 0.06],
+    [0, -C - b, PIECE.floorLamp('yellow', 0.2), 0, C - 0.2],
+    [0, -b + 0.7, PIECE.bookcase(1.0, 'brown', ['navy', 'red', 'honey', 'leaf', 'purple']), 0, 0.06],
+    [0, 0.3, PIECE.armchair('purple', 'lilac'), 0, 0.06],
+    [0, 0.3, PIECE.clock('brown', 0.22), 1.15, 0.01],
+    [0, b - 0.7, PIECE.sideTable('brown', SMALL.books(['red', 'navy'])), 0, 0.06],
+    [1, 0, PIECE.globe('brown'), 0, 0.06],
+    [1, -b + 0.8, PIECE.picture(0.5, 0.6, 'honey', 'sky', 'boat'), 1.0, 0.01],
+    [3, 0, PIECE.crate('tan', SMALL.books(['blue', 'yellow', 'red'])), 0, 0.06],
+    [null, [a + C, b + C], PIECE.rug(0.62, 'purple', 'lilac')],
+    [2, a + C, PIECE.plant('white'), 0, C],
+    [0, b + C, PIECE.crate('brown', SMALL.books(['red', 'navy', 'honey'])), 0, C - 0.3],
+  ],
 };
 
 // The room's decoration for a play floor W by D cells: pieces as above.
