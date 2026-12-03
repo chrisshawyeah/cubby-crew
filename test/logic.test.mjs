@@ -457,3 +457,15 @@ test('helped plays shared among threads win the same share as on one', () => {
   }
   assert.ok(some > 0, 'every share was 0: nothing to compare');
 });
+
+test('a lamp answered elsewhere is spent as useLamp() spends it', () => {
+  const g = new Game(deal(LEVELS[0]));
+  assert.equal(g.spendLamp(null), null);
+  assert.equal(g.lamps, 0, 'nothing lit, nothing spent');
+  const h = hint(g.st);
+  assert.deepEqual(g.spendLamp(h), h);
+  assert.equal(g.lamps, 1);
+  for (let k = 0; k < 5; k++) g.spendLamp(h);
+  assert.equal(g.left('lamp'), 0);
+  assert.equal(g.spendLamp(h), null, 'none left');
+});

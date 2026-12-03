@@ -713,8 +713,12 @@ export class Game {
   }
   useLamp() {
     if (this.left('lamp') <= 0) return null;
-    const h = hint(this.st);
-    if (!h) return null;
+    return this.spendLamp(hint(this.st));
+  }
+  // The lamp's answer for this board worked out elsewhere (js/lamp.js, off the page's thread): spent
+  // as useLamp() spends it, so a lamp that lights nothing (null) is not spent.
+  spendLamp(h) {
+    if (this.left('lamp') <= 0 || !h) return null;
     this.lamps++;
     return h;
   }
