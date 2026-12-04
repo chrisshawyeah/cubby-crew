@@ -310,6 +310,50 @@ test('the decoration stands where it says, a wall\'s pieces part of that wall, s
   }
 });
 
+// A room's windows are the ones its decoration hangs (js/models.js decor, a piece with glass); the
+// walls hang their own only in a room whose decoration has none, so two never stand in one spot. The
+// paper keeps off every window: no patch of it lies across a window's glass on its wall.
+test('a room\'s windows are its decoration\'s alone, and the paper keeps off every one', () => {
+  const GLASS = '#a6e0ff', c = new THREE.Color(GLASS);
+  const isGlass = (col, i) => Math.abs(col.getX(i) - c.r) < 1e-6 && Math.abs(col.getY(i) - c.g) < 1e-6 && Math.abs(col.getZ(i) - c.b) < 1e-6;
+  const tri = new THREE.Box3(), v = new THREE.Vector3(), m = new THREE.Matrix4();
+  let checked = 0;
+  for (const spec of LEVELS) {
+    const s = room(spec, STAGES.phone), [W, D] = s.level.grid;
+    const windows = decor(spec.room, W, D).filter(p => p.side != null && p.parts.some(q => q.c === GLASS));
+    for (const [side, wall] of s.walls.entries()) {
+      // The wall's own model (the first mesh of its solid): glass only when the decoration hangs none.
+      const col = wall.children[0].geometry.attributes.color;
+      let own = false;
+      for (let i = 0; i < col.count && !own; i++) own = isGlass(col, i);
+      assert.equal(own, windows.length === 0, `${spec.name}, wall ${side}: ${own ? 'a window of its own beside the decoration\'s' : 'no window at all'}`);
+      // The glass of each window on this wall, in the room's frame (a piece's `at` is in it; the paper
+      // is in the wall's group, which stands at the wall); the wall runs along z (walls 0, 1) or x.
+      const paper = wall.children.find(o => o.userData.paper);
+      if (!paper || own) continue;
+      const run = side < 2 ? 'z' : 'x', pos = paper.geometry.attributes.position, idx = paper.geometry.index.array;
+      const glasses = windows.filter(p => p.side === side).map(p => {
+        const geo = build(p.parts.filter(q => q.c === GLASS), p.turn || 0), at = p.at || [0, 0, 0];
+        geo.computeBoundingBox();
+        const b = geo.boundingBox.clone().applyMatrix4(m.makeTranslation(at[0], at[1], at[2]));
+        geo.dispose();
+        return b;
+      });
+      for (const g of glasses) {
+        for (let t = 0; t < idx.length; t += 3) {
+          tri.makeEmpty();
+          for (let k = 0; k < 3; k++) tri.expandByPoint(v.fromBufferAttribute(pos, idx[t + k]).add(wall.position));
+          const over = Math.min(tri.max[run], g.max[run]) - Math.max(tri.min[run], g.min[run]) > 1e-3
+            && Math.min(tri.max.y, g.max.y) - Math.max(tri.min.y, g.min.y) > 1e-3;
+          assert.ok(!over, `${spec.name}, wall ${side}: the paper lies across a window's glass at ${run} ${tri.min[run].toFixed(2)}..${tri.max[run].toFixed(2)}, y ${tri.min.y.toFixed(2)}..${tri.max.y.toFixed(2)}`);
+        }
+        checked++;
+      }
+    }
+  }
+  assert.ok(checked > 10, `only ${checked} windows checked against the paper`);
+});
+
 // The tree and the cloud in the window are outside, painted on its glass: they lie on the glass, in
 // front of it so they show, but behind the window's bars and never over its frame.
 test('the tree and the cloud in the window stay on its glass, behind its bars', () => {
