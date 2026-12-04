@@ -782,7 +782,10 @@ function viewKey(e) {
 
 // The zoom buttons' column stands over the room's canvas: the room is framed beside it (js/render.js
 // setSafe), so no playable thing sits under a button when the room shows whole, and a pan can bring
-// any thing out from under one. The column's width and a gap off the side it stands on.
+// any thing out from under one. The column's width and a gap off the side it stands on. On a laptop
+// the canvas fades out over its last FADE pixels each side (css/game.css, #room's mask), so the whole
+// room is framed inside the fade too and its corners never fade.
+const FADE = 32;
 function fitSafe() {
   const v = document.querySelector('.view-ctl')?.getBoundingClientRect();
   if (!stage || !v) return;
@@ -791,6 +794,8 @@ function fitSafe() {
   if (v.width && v.height && v.bottom > c.top && v.top < c.bottom && v.right > c.left && v.left < c.right) {
     if (v.left + v.width / 2 > c.left + c.width / 2) r = c.right - v.left + 6; else l = v.right - c.left + 6;
   }
+  const css = getComputedStyle(stage.canvas), mask = css.maskImage || css.webkitMaskImage || 'none';
+  if (mask !== 'none') { l = Math.max(l, FADE); r = Math.max(r, FADE); }
   stage.setSafe(Math.round(l), Math.round(r), 0, 0);
 }
 
