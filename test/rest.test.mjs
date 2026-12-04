@@ -102,6 +102,29 @@ test('every thing in every level\'s deal rests: none floats and none sinks into 
   }
 });
 
+// A thing the rules say has something on it (shaded, and refused when tapped) shows it: each thing on
+// it stands over it, its drawn model above this one's in some column, not beside it.
+test('every thing with something resting on it has that thing over it in the drawn models', () => {
+  const half = FINE / 2;
+  for (const spec of LEVELS) {
+    const L = deal(spec);
+    const y = rest(L, () => true);
+    for (const t of L.things) {
+      const me = drawnHeights(t.kind, t.turn);
+      for (const j of L.over[t.id]) {
+        const o = L.things[j], them = drawnHeights(o.kind, o.turn);
+        const sx = (t.x - o.x) * half, sz = (t.z - o.z) * half;
+        let over = false;
+        for (let k = Math.max(0, -sz); k < Math.min(FINE, FINE - sz) && !over; k++) for (let i = Math.max(0, -sx); i < Math.min(FINE, FINE - sx); i++) {
+          const d = y[j] + them.bot[(k + sz) * FINE + i + sx] - (y[t.id] + me.top[k * FINE + i]);
+          if (Number.isFinite(d) && d >= -SINK) { over = true; break; }
+        }
+        assert.ok(over, `${spec.name}: ${o.kind} ${j} is said to rest on ${t.kind} ${t.id} but is not over it`);
+      }
+    }
+  }
+});
+
 test('when things under others go, the rest settle onto what is left, and rise again when they come back', () => {
   for (const spec of LEVELS) {
     const L = deal(spec);

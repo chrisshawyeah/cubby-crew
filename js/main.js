@@ -73,6 +73,7 @@ function startLevel(num, { fresh = false } = {}) {
   store.set('reached', Math.max(n, store.get('reached') || 1));
   mode = 'play';
   tongsOn = false;
+  lampDrop();
   document.body.classList.remove('tongs-on');
   closeCard();
   if (stage) { stage.setLevel(level, spec, game.st); paint(); }
@@ -554,6 +555,14 @@ function lamp() {
 
 // The worker (made on the first press): false once it has failed, and then the lamp works here.
 let lampWorker = null, lampLevel = null, lampAsk = 0, lampWait = null;
+
+// Another room or a fresh start: a pick still being worked out is for the board left behind, so it
+// is dropped (its answer, when it comes, is let go) and the lamp can be pressed again at once.
+function lampDrop() {
+  if (!thinking) return;
+  thinking = false; lampWait = null;
+  const b = $('lamp'); b.classList.remove('thinking'); b.removeAttribute('aria-busy');
+}
 function askLamp(st, done) {
   if (lampWorker === false || typeof Worker !== 'function' || typeof game.spendLamp !== 'function') return false;
   try {
@@ -583,7 +592,9 @@ function askLamp(st, done) {
 }
 
 function lampNow(...answer) {
-  const h = answer.length ? game.spendLamp(answer[0]) : game.useLamp();
+  // Worked out here (no worker, or it failed), a search that breaks lights nothing and spends nothing.
+  let h = null;
+  try { h = answer.length ? game.spendLamp(answer[0]) : game.useLamp(); } catch (err) { console.error(err); }
   if (!h) { sound.nope(); return say('Nothing to light here.', 1500); }
   learnt('lamp');
   sound.reveal();
@@ -782,7 +793,10 @@ function viewKey(e) {
 
 // The zoom buttons' column stands over the room's canvas: the room is framed beside it (js/render.js
 // setSafe), so no playable thing sits under a button when the room shows whole, and a pan can bring
-// any thing out from under one. The column's width and a gap off the side it stands on.
+// any thing out from under one. The column's width and a gap off the side it stands on. On a laptop
+// the canvas fades out over its last FADE pixels each side (css/game.css, #room's mask), so the whole
+// room is framed inside the fade too and its corners never fade.
+const FADE = 32;
 function fitSafe() {
   const v = document.querySelector('.view-ctl')?.getBoundingClientRect();
   if (!stage || !v) return;
@@ -791,6 +805,8 @@ function fitSafe() {
   if (v.width && v.height && v.bottom > c.top && v.top < c.bottom && v.right > c.left && v.left < c.right) {
     if (v.left + v.width / 2 > c.left + c.width / 2) r = c.right - v.left + 6; else l = v.right - c.left + 6;
   }
+  const css = getComputedStyle(stage.canvas), mask = css.maskImage || css.webkitMaskImage || 'none';
+  if (mask !== 'none') { l = Math.max(l, FADE); r = Math.max(r, FADE); }
   stage.setSafe(Math.round(l), Math.round(r), 0, 0);
 }
 

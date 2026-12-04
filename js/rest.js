@@ -158,6 +158,19 @@ export function measure(parts, n = N) {
 
 const plans = new WeakMap();
 
+// Whether two things' models, standing where they were dealt, meet in some column, so one can rest
+// on the other. Squares that overlap can still miss each other (a round ball beside a bottle's thin
+// neck); then neither holds the other, and the rules (deal() in js/logic.js) do not have one on the
+// other either, so what is drawn and what may be picked agree.
+export function meets(a, b) {
+  const half = N / 2, A = heights(a.kind, a.turn), B = heights(b.kind, b.turn);
+  const sx = (a.x - b.x) * half, sz = (a.z - b.z) * half;
+  for (let k = Math.max(0, -sz); k < Math.min(N, N - sz); k++) for (let i = Math.max(0, -sx); i < Math.min(N, N - sx); i++) {
+    if (A.bot[k * N + i] < Infinity && B.top[(k + sz) * N + i + sx] > -Infinity) return true;
+  }
+  return false;
+}
+
 // For each thing, what may hold it: [j, lift, j, lift, ...] for each thing j under it (level.under)
 // whose model meets it in some column, `lift` how high above j's foot this thing's foot is when it
 // rests on j (the most, over the columns both models fill, of j's top less this thing's bottom).
