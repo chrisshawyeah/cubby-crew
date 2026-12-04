@@ -120,9 +120,18 @@ await session(async ({ browser, url }) => {
       const reach = async id => {
         await settle(page, STILL_MS, 0);
         let t = await page.evaluate(id => window.__kit.target(id), id);
-        for (let k = 0; !t.ok && k < 8; k++) {
+        let turns = 0;
+        for (let k = 0; !t.ok && k < 12; k++) {
           row.viewMoves++;
-          if (view.focus && k === 0) await page.evaluate(id => window.__kit.focus(id), id);
+          if (k > 0 && turns < 3 && /^a tap there takes \d/.test(t.why) && await page.locator('#turn').isVisible()) {
+            // Another thing stands in front of this one from this side, and a pan does not move it
+            // out of the way (the camera looks straight on): a player turns the room with the turn
+            // button, a quarter turn at a time, and looks for the thing again.
+            turns++;
+            await button('turn');
+            if (!(await settle(page, STILL_MS, 30))) throw new Error(`the view was still moving ${STILL_MS / 1000} s after a turn`);
+            if (view.focus) await page.evaluate(id => window.__kit.focus(id), id);
+          } else if (view.focus && k === 0) await page.evaluate(id => window.__kit.focus(id), id);
           else if (view.pan) {
             const vw = await page.evaluate(() => { const r = document.getElementById('room').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
             const dx = vw.x - t.x, dy = vw.y - t.y, s = k % 2 ? -1 : 1; // which way pan moves the room is the page's; both are tried

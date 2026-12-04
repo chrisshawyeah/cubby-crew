@@ -106,16 +106,20 @@ test('when things under others go, the rest settle onto what is left, and rise a
   for (const spec of LEVELS) {
     const L = deal(spec);
     const all = rest(L, () => true);
-    // Every third thing taken (as the tongs and plain taps take them).
-    const here = L.things.map(t => t.id % 3 !== 1);
-    const y = rest(L, here);
-    for (const t of L.things) if (!here[t.id]) assert.ok(Number.isNaN(y[t.id]), `${spec.name}: ${t.id} is gone but has a height`);
+    // Every third thing taken (as the tongs and plain taps take them), each of the three thirds: a deal
+    // can stack things whose ids share a third (the Playroom's does), and then nothing is
+    // under what goes. Across the three, something must fall.
     let fell = 0;
-    for (const f of check(L, y)) {
-      assert.ok(f.gap <= FLOAT, `${spec.name}, a third taken: ${f.kind} ${f.id} floats ${f.gap.toFixed(3)} above ${f.on}`);
-      assert.ok(f.sink <= SINK, `${spec.name}, a third taken: ${f.kind} ${f.id} sinks ${f.sink.toFixed(3)}`);
-      assert.ok(y[f.id] <= all[f.id] + 1e-9, `${spec.name}: ${f.kind} ${f.id} rose when things under it went`);
-      if (y[f.id] < all[f.id] - 1e-6) fell++;
+    for (const skip of [1, 2, 0]) {
+      const here = L.things.map(t => t.id % 3 !== skip);
+      const y = rest(L, here);
+      for (const t of L.things) if (!here[t.id]) assert.ok(Number.isNaN(y[t.id]), `${spec.name}: ${t.id} is gone but has a height`);
+      for (const f of check(L, y)) {
+        assert.ok(f.gap <= FLOAT, `${spec.name}, a third taken: ${f.kind} ${f.id} floats ${f.gap.toFixed(3)} above ${f.on}`);
+        assert.ok(f.sink <= SINK, `${spec.name}, a third taken: ${f.kind} ${f.id} sinks ${f.sink.toFixed(3)}`);
+        assert.ok(y[f.id] <= all[f.id] + 1e-9, `${spec.name}: ${f.kind} ${f.id} rose when things under it went`);
+        if (y[f.id] < all[f.id] - 1e-6) fell++;
+      }
     }
     if (L.things.length > 20) assert.ok(fell > 0, `${spec.name}: nothing fell when a third of the things went`);
     // Put back (undo), each stands where it stood.
