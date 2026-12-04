@@ -84,7 +84,7 @@ function shape([kind, a, b, c, d]) {
   switch (kind) {
     case 'box': { if (d === 0) return new THREE.BoxGeometry(a, b, c); const r = d ?? 0.06; return rbox(a, b, c, r, r >= 0.12 && Math.max(a, b, c) > 0.5 ? 6 : 4); }
     case 'ball': return new THREE.SphereGeometry(a, a < 0.08 ? 6 : a < 0.2 ? 9 : 12, a < 0.08 ? 5 : a < 0.2 ? 7 : 9);
-    case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : 14);
+    case 'puck': return puck(a, b, c, d ?? 0.04, Math.max(a, b) < 0.12 ? 8 : Math.max(a, b) < 0.6 ? 14 : 48);
     case 'ring': return new THREE.TorusGeometry(a, b, b < 0.05 ? 4 : 7, a < 0.15 ? 10 : 18);
     case 'cone': return cone(a, b, a < 0.12 ? 8 : 12);
     case 'dome': return dome(a, b, a < 0.2 ? 10 : 14);
@@ -120,6 +120,27 @@ export function build(parts, turn = 0) {
       const a = g.index.getX(i), b = g.index.getX(i + 1), c = g.index.getX(i + 2);
       idx.push(base + a, base + (flip ? c : b), base + (flip ? b : c));
     } else for (let i = 0; i < P.count; i += 3) idx.push(base + i, base + (flip ? i + 2 : i + 1), base + (flip ? i + 1 : i + 2));
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setIndex(idx);
+  out.computeBoundingBox();
+  out.computeBoundingSphere();
+  return out;
+}
+
+// Geometries made by build() joined into one, each first moved by its own matrix (or left where it
+// is for none), so many pieces draw at once: [[geometry, matrix or null], ...]. The pieces are disposed.
+export function merge(list) {
+  const pos = [], nor = [], col = [], idx = [];
+  for (const [g, m] of list) {
+    if (m) g.applyMatrix4(m);
+    const base = pos.length / 3;
+    for (const [to, a] of [[pos, g.attributes.position.array], [nor, g.attributes.normal.array], [col, g.attributes.color.array]]) for (let i = 0; i < a.length; i++) to.push(a[i]);
+    for (const i of g.index.array) idx.push(base + i);
     g.dispose();
   }
   const out = new THREE.BufferGeometry();

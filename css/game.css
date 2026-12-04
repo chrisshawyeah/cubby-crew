@@ -61,7 +61,7 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 #rooms svg rect { fill: #ffd23a; }
 .nav:active, .title:active, .tool:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
 .title {
-  justify-self: stretch; min-width: 0; text-align: center; min-height: 56px; padding: 2px 12px 7px; border-radius: 18px;
+  position: relative; justify-self: stretch; min-width: 0; text-align: center; min-height: 56px; padding: 2px 12px 7px; border-radius: 18px;
   background: var(--paper); border: var(--edge); box-shadow: var(--drop), inset 0 -4px 0 var(--paper-2);
 }
 .title h1 { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.2; letter-spacing: 0.3px; }
@@ -70,6 +70,12 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 .progress i {
   display: block; height: 100%; width: 0; border-radius: 4px; transition: width 0.35s cubic-bezier(.3, 1.5, .5, 1);
   background: linear-gradient(180deg, #8ff07c 0 45%, #4cc755 45%);
+}
+/* A hard room wears a red sticker on its name. */
+.badge {
+  position: absolute; top: -3px; right: -6px; transform: rotate(5deg); pointer-events: none; white-space: nowrap;
+  background: #d6392f; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; padding: 0 7px;
+  border-radius: 10px; border: 2.5px solid var(--ink); box-shadow: 0 2px 0 var(--ink);
 }
 .sound .off { display: none; }
 .sound[aria-pressed="false"] .on { display: none; }
@@ -92,6 +98,10 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 .crate .dots { display: flex; justify-content: center; gap: 4px; margin-top: 1px; }
 .crate .dots i { width: 9px; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, 0.7); border: 2px solid rgba(74, 44, 29, 0.45); }
 .crate .dots i.on { background: #fff; border-color: var(--ink); box-shadow: inset 0 0 0 2px #4cc755; }
+/* Four open cubbies: narrower crates, so four and the next fit a phone. */
+.shelf[data-open="4"] { gap: 6px; }
+.shelf[data-open="4"] .crate .label { font-size: 12px; padding: 0 2px; }
+.shelf[data-open="4"] .crate img { width: 42px; height: 42px; }
 /* The next cubby in line: smaller, a dashed edge, but in its own colour so it reads at a glance. */
 .crate.next { flex: 0.62 1 0; height: 76px; opacity: 0.88; border-style: dashed; box-shadow: none; transform: rotate(3deg); }
 .crate.next .label { font-size: 12px; color: var(--ink); }
@@ -141,12 +151,28 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 3px; }
 .stage { position: relative; flex: 1 1 auto; min-height: 200px; }
 #room { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: pointer; }
 .coach {
-  position: absolute; left: 14px; right: 14px; bottom: 8px; margin: 0; text-align: center; pointer-events: none;
+  position: absolute; left: 68px; right: 14px; bottom: 8px; margin: 0; text-align: center; pointer-events: none;
   font-weight: 600; font-size: 15px; background: var(--paper); border-radius: 16px; padding: 7px 12px;
   border: var(--edge); box-shadow: var(--drop);
 }
 .coach.warn { background: #ffe07a; }
 body.tongs-on #room { cursor: crosshair; }
+/* The view's buttons, each a fingertip (44px) or more: zoom in, the zoom (1x is the start view), zoom
+   out and the whole room down the right; turning a quarter at the bottom left. */
+.view-ctl { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.vbtn {
+  width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+  background: var(--paper); border: var(--edge); box-shadow: 0 3px 0 var(--ink), inset 0 -4px 0 var(--paper-2);
+}
+.vbtn svg { width: 22px; height: 22px; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.vbtn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.vbtn:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+.zoom-level {
+  min-width: 44px; text-align: center; font-size: 13px; font-weight: 700; line-height: 18px; padding: 0 4px;
+  background: #fff; border: 2.5px solid var(--ink); border-radius: 10px;
+}
+.vbtn.turn { position: absolute; left: 8px; bottom: 8px; width: 52px; height: 52px; border-radius: 18px; background: #c9b6ff; }
+.vbtn.turn svg { width: 26px; height: 26px; }
 
 /* ---- the basket ---- */
 .basket {
@@ -178,6 +204,10 @@ body.tongs-on #room { cursor: crosshair; }
 .tool .cap { font-size: 12px; font-weight: 700; line-height: 1; }
 .tool svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 #lamp svg { fill: #fff6c2; }
+/* The lamp working out its pick: it rocks and its bulb shines white. */
+#lamp.thinking { animation: think 0.7s ease-in-out infinite; }
+#lamp.thinking svg { fill: #fff; }
+@keyframes think { 50% { transform: rotate(-7deg) scale(1.05); } }
 .tool b { font-size: 22px; font-weight: 700; line-height: 28px; }
 .tool .count {
   position: absolute; top: -9px; right: -9px; min-width: 26px; height: 26px; border-radius: 13px; background: #d6392f; color: #fff;
@@ -253,8 +283,13 @@ body.tongs-on #room { cursor: crosshair; }
 
 .buzz { position: fixed; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 
-/* A laptop or a wide window: the column stays phone-shaped in the middle, a little roomier. */
+/* A laptop or a wide window: the room takes the window's whole width, and the bars round it stay
+   phone-shaped in the middle, a little roomier (a window 960px or wider, wider than tall, lays them
+   out down the sides instead: the block after the short windows' ones). */
 @media (min-width: 700px) {
+  #app { max-width: none; }
+  .top, .shelf, .tools { width: 100%; max-width: 520px; margin-left: auto; margin-right: auto; }
+  .basket { align-self: center; width: calc(100% - 20px); max-width: 500px; }
   .shelf { gap: 10px; }
   .tools { gap: 18px; }
 }
@@ -283,9 +318,33 @@ body.tongs-on #room { cursor: crosshair; }
   .tool svg { width: 24px; height: 24px; }
   .tool b { font-size: 19px; line-height: 24px; }
 }
+/* A wide window (a laptop): the cubbies down the left, the basket and helpers down the right, so the
+   room has the window's whole height below the top bar. Squeezed between bars above and below, a wide
+   window's room is a short strip and its floor cells show small. */
+@media (min-width: 960px) and (min-aspect-ratio: 5/4) {
+  #app {
+    --side: clamp(240px, 23vw, 320px); display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr) var(--side);
+    grid-template-rows: auto minmax(0, 1fr) auto auto minmax(0, 1fr);
+  }
+  .top { grid-column: 1 / -1; grid-row: 1; }
+  .stage { grid-column: 2; grid-row: 2 / -1; }
+  /* Zoomed in, the room fades out at its sides rather than stopping at a hard edge. */
+  #room { -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent, #000 32px calc(100% - 32px), transparent); }
+  .shelf {
+    grid-column: 1; grid-row: 2 / -1; align-self: center; width: auto; max-width: none; margin: 0; min-height: 0;
+    display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 24px 12px; padding: 14px 6px 14px 16px;
+  }
+  .basket { grid-column: 3; grid-row: 3; flex-wrap: wrap; align-self: auto; width: auto; max-width: none; margin: 0 16px 0 6px; }
+  .tools {
+    grid-column: 3; grid-row: 4; width: auto; margin: 0; padding: 20px 16px 0 6px;
+    display: grid; grid-template-columns: repeat(2, 64px); justify-content: center; gap: 18px 22px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   /* The praise and the name tags stay still where they pop, for their time. */
-  .crate.enter, .crate.leave, .crate.bump, .basket.full, .card, .praise, .nametag, .tool.lit, .card .stars .st { animation: none; }
+  .crate.enter, .crate.leave, .crate.bump, .basket.full, .card, .praise, .nametag, .tool.lit, #lamp.thinking, .card .stars .st { animation: none; }
+  #lamp.thinking { box-shadow: var(--drop), 0 0 0 6px rgba(255, 210, 58, 0.85); }
   /* The lit helper keeps the ring it pulses to. */
   .tool.lit { box-shadow: var(--drop), 0 0 0 7px rgba(255, 210, 58, 0.85); }
 }
