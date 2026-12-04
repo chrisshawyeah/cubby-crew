@@ -309,9 +309,10 @@ test('the seed picker turns down flags and values it does not take, stops on a b
     assert.equal(readFileSync(levels, 'utf8'), was, '--write=false writes nothing');
     // Every deal of this one throws: that is an error to show, not "no seed passes".
     assert.notEqual(run('1', '--set={"kinds":null}', '--upto', '1').status, 0);
-    // Level 1 written "seed: 1}" leaves 11 such lines for 12 levels: the second is level 3's, not 2's.
+    // Level 1 written "seed: 1}" leaves 11 such lines for 12 levels: the first is level 2's, not 1's.
+    // (Level 1, whose seed 1 passes, so the picker gets as far as writing.)
     writeFileSync(levels, was.replace('seed: 1 }', 'seed: 1}'));
-    const r = run('2', '--write', '--upto', '1');
+    const r = run('1', '--write', '--upto', '1');
     assert.notEqual(r.status, 0);
     assert.equal(readFileSync(levels, 'utf8'), was.replace('seed: 1 }', 'seed: 1}'));
   } finally {
