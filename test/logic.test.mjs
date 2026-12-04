@@ -10,6 +10,7 @@ import {
   helpersLeft, basketFull, rng, mixes,
 } from '../js/logic.js';
 import { LEVELS } from '../js/levels.js';
+import { meets } from '../js/rest.js';
 import { play, misses, rate } from '../tools/players.mjs';
 
 // A level by hand: things bottom first ({ kind, x, z } in half-cells), the line of cubbies, and settings.
@@ -52,12 +53,20 @@ test('every level deals as many things of a kind as its cubbies of that kind hol
   }
 });
 
-test('resting is both ways round: a thing is on another exactly when it is later and they overlap', () => {
-  const L = deal(LEVELS[8]);
-  for (const t of L.things) {
-    for (const j of L.over[t.id]) { assert.ok(j > t.id); assert.ok(L.under[j].includes(t.id)); assert.ok(overlaps(t, L.things[j])); }
-    for (const o of L.things) if (o.id > t.id && overlaps(t, o)) assert.ok(L.over[t.id].includes(o.id));
+test('resting is both ways round: a thing is on another exactly when it is later, they overlap and their models meet', () => {
+  for (const spec of LEVELS) {
+    const L = deal(spec);
+    for (const t of L.things) {
+      for (const j of L.over[t.id]) {
+        assert.ok(j > t.id); assert.ok(L.under[j].includes(t.id)); assert.ok(overlaps(t, L.things[j])); assert.ok(meets(L.things[j], t));
+      }
+      for (const o of L.things) if (o.id > t.id && overlaps(t, o) && meets(o, t)) assert.ok(L.over[t.id].includes(o.id), `${spec.name}: ${o.id} on ${t.id}`);
+    }
   }
+  // Two bottles whose squares overlap only at a corner do not meet (their thin shapes miss); stacked, they do.
+  const bottle = (x, z) => ({ kind: 'bottle', turn: 0, x, z });
+  assert.ok(overlaps(bottle(0, 0), bottle(1, 1)) && !meets(bottle(1, 1), bottle(0, 0)));
+  assert.ok(meets(bottle(0, 0), bottle(0, 0)));
 });
 
 test('never two cubbies of one kind side by side on the shelf at the start, nor right behind each other in line', () => {
@@ -285,7 +294,7 @@ test('the seed picker turns down flags and values it does not take, stops on a b
   // even a picker that writes when it should not leaves the real js/levels.js alone.
   const dir = mkdtempSync(join(tmpdir(), 'pick-seeds-'));
   const tools = readdirSync(new URL('../tools/', import.meta.url)).filter(f => f.endsWith('.mjs')).map(f => `tools/${f}`);
-  for (const f of ['package.json', 'js/logic.js', 'js/levels.js', ...tools]) {
+  for (const f of ['package.json', 'js/logic.js', 'js/rest.js', 'js/models.js', 'js/levels.js', ...tools]) {
     mkdirSync(join(dir, dirname(f)), { recursive: true });
     copyFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)), join(dir, f));
   }

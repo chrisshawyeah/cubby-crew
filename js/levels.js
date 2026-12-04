@@ -17,7 +17,8 @@
 // level by level, never down, to 200 on level 12 (12 to 53 before), in 4 kinds at first and 11 at
 // the end. Cubbies hold 3 things on levels 1 to 3, 3 or 4 on level 4, 4 on level 5 and about 5 from
 // level 6 (5, or 4 or 5, or 5 or 6), so a level is 12 to 40 cubbies. About half the things start with
-// something resting on them early on, two in three from level 6, three in four on 11 and 12.
+// something resting on them on levels 1 to 5 (42% to 53%), three in five on 6 to 10 and seven in ten
+// on 11 and 12 (a thing rests on another only where their models meet: deal() in js/logic.js).
 // With 30 to 40 cubbies in a line, burying the first cubbies' things deep (a high `flip`, as the
 // small rooms did) leaves the reader next to no wins; the big rooms are made hard by `mess`, more
 // kinds and taller heaps instead, with the first cubbies' things mostly near the top.
@@ -33,19 +34,19 @@ export const LEVELS = [
     helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.9, 1], helped: [0.95, 1], seed: 1 },
   { name: 'Kitchen', room: 'kitchen', kinds: ['mug', 'teapot', 'donut', 'bottle', 'plant'], per: 6, size: 3, open: 3, basket: 5,
     grid: [11, 10], piles: 30, layers: 3, flip: 0.45, mess: 0.2, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.75, 0.95], helped: [0.9, 1], seed: 2 },
+    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.75, 0.95], helped: [0.9, 1], seed: 11 },
   { name: 'Bathroom', room: 'bathroom', kinds: ['duck', 'bottle', 'seashell', 'plant', 'mug', 'cap'], per: [6, 6, 6, 6, 5, 5], size: [3, 4], open: 3, basket: 5,
     grid: [11, 10], piles: 9, layers: 3, flip: 0.35, mess: 0.25, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.6, 0.85], helped: [0.85, 1], seed: 4 },
+    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.6, 0.85], helped: [0.85, 1], seed: 6 },
   { name: 'Study', room: 'study', kinds: ['book', 'crayon', 'headphones', 'clock', 'plant', 'apple'], per: 5, size: 4, open: 3, basket: 5,
     grid: [11, 10], piles: 9, layers: 3, flip: 0.55, mess: 0.2, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.45, 0.75], helped: [0.8, 1], seed: 1 },
+    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.45, 0.75], helped: [0.8, 1], seed: 27 },
   { name: 'Garage', room: 'garage', kinds: ['car', 'ball', 'shoe', 'bottle', 'rocket', 'cap', 'robot'], per: [5, 5, 4, 4, 4, 4, 4], size: 5, open: 3, basket: 5,
     grid: [11, 10], piles: 9, layers: 4, flip: 0.15, mess: 0.3, keep: [],
     helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.05, 0.3], helped: [0.6, 0.95], seed: 4 },
   { name: 'Laundry', room: 'laundry', kinds: ['sock', 'shoe', 'cap', 'teddy', 'bottle', 'book', 'dinosaur'], per: [5, 5, 5, 5, 5, 5, 4], size: [4, 5], open: 3, basket: 5,
     grid: [11, 10], piles: 10, layers: 4, flip: 0, mess: 0.25, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.35, 0.65], helped: [0.75, 1], seed: 2 },
+    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.35, 0.65], helped: [0.75, 1], seed: 28 },
   { name: 'Attic', room: 'attic', kinds: ['clock', 'gift', 'book', 'teddy', 'rocket', 'kite', 'ball', 'drum'], per: [5, 4, 4, 4, 4, 4, 4, 4], size: 5, open: 3, basket: 5,
     grid: [11, 10], piles: 10, layers: 4, flip: 0, mess: 0.2, keep: [],
     helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.2, 0.5], helped: [0.65, 1], seed: 3 },
@@ -60,5 +61,5 @@ export const LEVELS = [
     helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.02, 0.2], helped: [0.45, 0.85], seed: 1 },
   { name: 'Treehouse', room: 'treehouse', kinds: ['rocket', 'car', 'teddy', 'crayon', 'headphones', 'book', 'ball', 'dinosaur', 'bottle', 'cap', 'sock'], per: [4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3], size: 5, open: 3, basket: 5,
     grid: [11, 10], piles: 10, layers: 6, flip: 0, mess: 0.1, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.01, 0.15], helped: [0.4, 0.8], hard: true, seed: 1 },
+    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.01, 0.15], helped: [0.4, 0.8], hard: true, seed: 19 },
 ];

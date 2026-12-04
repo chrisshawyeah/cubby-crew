@@ -13,9 +13,11 @@
 // (solve() below), undo takes back the last pick (the game keeps every state), tongs pick one thing
 // even with others resting on it, and +1 widens the basket by one slot.
 
+import { meets } from './rest.js';
+
 // Change RULES when a change here makes a saved game play out differently: saves carry it and an old
-// one is turned down.
-export const RULES = 1;
+// one is turned down. 2: a thing rests on another only where their models meet (17 December 2026).
+export const RULES = 2;
 
 // ---- dealing a level --------------------------------------------------------------------------
 
@@ -39,8 +41,8 @@ function shuffle(list, r) {
   return list;
 }
 
-// Two things overlap, one resting on the other, when their squares (one cell, two half-cells across)
-// share any part of the floor.
+// Two things overlap when their squares (one cell, two half-cells across) share any part of the
+// floor; the later one rests on the other when their models meet there too (deal() below).
 export const overlaps = (a, b) => Math.abs(a.x - b.x) < 2 && Math.abs(a.z - b.z) < 2;
 
 // Deal a level from its line in js/levels.js. Everything comes from `seed`:
@@ -130,9 +132,12 @@ export function deal(spec) {
     if (!best) throw new Error(`level "${spec.name}": no room on the floor for ${raw.length} things`);
     things.push({ id: i, kind: t.kind, ...best, turn: Math.floor(r() * 4), look: Math.floor(r() * 3) });
   });
+  // One rests on another when it came later, their squares overlap and their models meet (js/rest.js
+  // stacks them so). Squares that overlap only at a corner the models do not reach hold nothing:
+  // the thing under shows free and is free.
   const over = things.map(() => []), under = things.map(() => []);
   for (let j = 0; j < things.length; j++) for (let i = 0; i < j; i++) {
-    if (overlaps(things[i], things[j])) { over[i].push(j); under[j].push(i); }
+    if (overlaps(things[i], things[j]) && meets(things[j], things[i])) { over[i].push(j); under[j].push(i); }
   }
   return {
     name: spec.name, seed: spec.seed, grid: [W, D], things, over, under, queue,
