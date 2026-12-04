@@ -65,7 +65,8 @@ players all play through it.
 
 - `deal(spec)` deals a room from its line in `js/levels.js`: the cubbies (kinds and sizes), shuffled
   into a line; the things, one per place in a cubby, heaped into piles on a grid of half-cells, each
-  resting on whatever it overlaps that was placed before it. `flip` decides how deep the things whose
+  resting on whatever it overlaps that was placed before it where their models meet (`meets` in
+  `js/rest.js`; a corner the models do not reach holds nothing). `flip` decides how deep the things whose
   cubbies come first are buried (0: on top, easy; 1: at the bottom, hard) and `mess` how far the heap
   strays from that order.
 - `start`, `pick`, `widen`, `canPick`, `stuck`, `won` play it.
