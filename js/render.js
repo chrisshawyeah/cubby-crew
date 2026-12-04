@@ -5,7 +5,7 @@
 // vanish (js/fx.js flies their picture to the shelf or the basket) and what rested on a thing taken
 // with the tongs drops down.
 import * as THREE from 'three';
-import { ROOMS, KINDS, thingBox, furniture, MARGIN, decor } from './models.js';
+import { ROOMS, KINDS, thingBox, furniture, MARGIN, decor, partsBox } from './models.js';
 import { build, merge, toonMaterial, outlineMaterial, lights, blobTexture, OUTLINE } from './toon.js';
 import { PITCH, WALL_H, LIFT, frame, reach } from './view.js';
 import { rest } from './rest.js';
@@ -26,6 +26,7 @@ const tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THRE
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const COVERED = new THREE.Color('#8f86c4');
 const Q = Math.PI / 2;
+const GLASS = '#a6e0ff'; // a window's glass, the wall's own and the decoration's (js/models.js PIECE.window)
 
 // Every kind's model, built once and kept for every room that uses it.
 const kindGeo = new Map();
@@ -119,14 +120,30 @@ export class Stage {
     tiles.push({ s: ['puck', 1, 1, 0.032, 0.012], k: [RX - 0.3, 1, RZ - 0.3], c: shadeOf(room.trim, 1.46), p: [0, -0.011, 0] });
     tiles.push({ s: ['puck', 1, 1, 0.034, 0.012], k: [RX * 0.34, 1, RZ * 0.34], c: shadeOf(room.trim, 1.24), p: [0, -0.0105, 0] });
     this.world.add(new THREE.Mesh(build(tiles), this.mat));
+    // The windows the decoration hangs (a piece with glass), each as [x0, x1, y0, y1] along its wall
+    // in the wall's own frame (x along it, as wallParts and paper; a piece is turned as its wall is).
+    const pieces = decor(roomName, W, D), turns = [Q, -Q, 0, Math.PI], holes = [[], [], [], []];
+    for (const p of pieces) {
+      if (p.side == null || !p.parts.some(q => q.c === GLASS)) continue;
+      const b = partsBox(p.parts), at = p.at || [0, 0, 0];
+      const x = tmpP.set(at[0], 0, at[2]).applyAxisAngle(UP, -turns[p.side]).x;
+      holes[p.side].push([x + b.x0 - 0.02, x + b.x1 + 0.02, at[1] + b.y0 - 0.02, at[1] + b.y1 + 0.02]);
+    }
+    // A room whose decoration hangs windows has those alone; one with none gets the walls' own.
+    const own = !holes.some(h => h.length);
     // Four walls at the floor's outer edge; place() shows the two away from the camera.
     this.walls = [0, 1, 2, 3].map(side => {
       const along = side < 2 ? FD : FW;
-      const turn = [Q, -Q, 0, Math.PI][side];
-      const g = this.solid(wallParts(along, room), turn);
-      // The paper's pattern is paint on the plaster: filled, with no outline of its own.
-      const paint = paper(along, room);
-      if (paint) g.add(new THREE.Mesh(paint.applyMatrix4(new THREE.Matrix4().makeRotationY(turn)), this.mat));
+      const turn = turns[side];
+      const g = this.solid(wallParts(along, room, own), turn);
+      // The paper's pattern is paint on the plaster: filled, with no outline of its own, kept off
+      // the windows on this wall.
+      const paint = paper(along, room, own ? [windowHole(along)] : holes[side]);
+      if (paint) {
+        const m = new THREE.Mesh(paint.applyMatrix4(new THREE.Matrix4().makeRotationY(turn)), this.mat);
+        m.userData.paper = true; // (the tests find it by this)
+        g.add(m);
+      }
       const t = 0.1;
       if (side === 0) g.position.set(-FW / 2 - t, 0, 0);
       if (side === 1) g.position.set(FW / 2 + t, 0, 0);
@@ -139,7 +156,7 @@ export class Stage {
     // outlined solid, a child of that wall's group so it hides and shows with the wall; the pieces
     // standing free in one more, always shown.
     const sides = new Map();
-    for (const piece of decor(roomName, W, D)) {
+    for (const piece of pieces) {
       const key = piece.side ?? 'free';
       if (!sides.has(key)) sides.set(key, []);
       const at = piece.at || [0, 0, 0];
@@ -154,7 +171,8 @@ export class Stage {
       g.position.copy(wall.position).negate();
       wall.add(g);
     }
-    // Furniture in the kept cells.
+    // Furniture in the kept cells, only for a level that keeps some (the room's main furniture is
+    // otherwise among its decoration, marked `furniture: true`, in the margin).
     const keep = spec.keep || [];
     if (keep.length) {
       const parts = furniture(room.furniture, room);
@@ -506,9 +524,11 @@ function shadeOf(hex, f) {
 // A wall, along x and facing +z, `along` cells long (and a little longer, to close the corner): a
 // plaster panel, a band of panelling below, a skirting board, a capping rail and a window with its
 // frame and cross, all rounded and outlined.
-export function wallParts(along, room) {
+// A wall along x, facing +z. With `window` (for a room whose decoration hangs no window of its own,
+// js/models.js decor) it has one of its own in the middle: a frame, glass, a tree and a cloud outside.
+export function wallParts(along, room, window = true) {
   const len = along + 0.4, w = room.wall, trim = room.trim, band = shadeOf(room.wall, 0.93);
-  return [
+  const wall = [
     { s: ['box', len, WALL_H, 0.16, 0.05], c: w, p: [0, WALL_H / 2, 0] },
     // The panelling and the rails run a hair past the plaster and past each other, so at the wall's
     // open end no two of their end faces lie in one plane (they would flicker as the room turns).
@@ -516,8 +536,12 @@ export function wallParts(along, room) {
     { s: ['box', len + 0.02, 0.1, 0.24, 0.04], c: trim, p: [0, 0.05, 0] },
     { s: ['box', len + 0.02, 0.07, 0.22, 0.03], c: shadeOf(trim, 1.25), p: [0, 0.52, 0] },
     { s: ['box', len + 0.02, 0.08, 0.24, 0.04], c: trim, p: [0, WALL_H, 0] },
+  ];
+  if (!window) return wall;
+  return [
+    ...wall,
     { s: ['box', Math.min(1.3, along * 0.36), 0.74, 0.22, 0.06], c: 'white', p: [0.1, 0.98, 0] },
-    { s: ['box', Math.min(1.1, along * 0.3), 0.58, 0.23, 0.03], c: '#a6e0ff', p: [0.1, 0.98, 0] },
+    { s: ['box', Math.min(1.1, along * 0.3), 0.58, 0.23, 0.03], c: GLASS, p: [0.1, 0.98, 0] },
     // A tree and a cloud outside, painted on the glass: thin, so they show in front of the glass (its
     // face at 0.115) yet stay behind the bars (theirs at 0.12), and within the glass, off the frame.
     // The trunk is rounded like every outlined part (a sharp box's outline opens at its corners), and
@@ -534,19 +558,23 @@ export function wallParts(along, room) {
 // The wall's paper (the room's `pattern` in its `accent`, js/models.js ROOMS): flat shapes painted a
 // hair in front of the plaster's face (0.08), between the rail over the panelling (0.555) and the
 // capping rail (1.46), within the wall's own length (a piece past it would show at an open corner)
-// and off the window's frame. Along x, facing +z, as wallParts; null for a room with none.
+// and off the windows (`holes`, each [x0, x1, y0, y1] on the wall: by default the wall's own window,
+// wallParts). Along x, facing +z, as wallParts; null for a room with none.
 export const PAPER = { y0: 0.575, y1: 1.44, z: 0.084 };
-export function paper(along, room) {
+export function windowHole(along) {
+  const w = Math.min(1.3, along * 0.36) / 2 + 0.04;
+  return [0.1 - w, 0.1 + w, 0.98 - 0.41, 0.98 + 0.41];
+}
+export function paper(along, room, holes = [windowHole(along)]) {
   const kind = room.pattern;
   if (!kind || !room.accent) return null;
   const { y0, y1, z } = PAPER, half = along / 2 - 0.02;
-  const winW = Math.min(1.3, along * 0.36) / 2 + 0.04, win = [0.1 - winW, 0.1 + winW, 0.98 - 0.41, 0.98 + 0.41];
   const pos = [], idx = [];
-  // A rectangle (cut to the paper) or a disc of radius r, unless it would touch the window's frame.
+  // A rectangle (cut to the paper) or a disc of radius r, unless it would touch a window.
   const shape = (x0, x1, ya, yb, r = 0) => {
     x0 = Math.max(x0, -half); x1 = Math.min(x1, half); ya = Math.max(ya, y0); yb = Math.min(yb, y1);
     if (x1 - x0 < 0.01 || yb - ya < 0.01) return;
-    if (x1 > win[0] && x0 < win[1] && yb > win[2] && ya < win[3]) return;
+    for (const h of holes) if (x1 > h[0] && x0 < h[1] && yb > h[2] && ya < h[3]) return;
     const base = pos.length / 3;
     if (!r) {
       pos.push(x0, ya, z, x1, ya, z, x1, yb, z, x0, yb, z);
