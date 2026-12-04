@@ -14,16 +14,17 @@
 // Level 12 is the first room announced as hard (`hard`, a badge on the page).
 // The size (17 December 2026: every room at least three times what it was): floors of 9 by 9 cells
 // on levels 1 and 2 and 11 by 10 from 3 (5 by 5 and 6 by 6 before); 36 things on level 1, rising
-// level by level, never down, to 200 on level 12 (12 to 53 before), in 5 kinds at first, one or two
-// more each level, and 20 at the end (no two kinds in a level share a main colour, and there are 20).
-// Cubbies hold 3 things on levels 1 to 3, 3 or 4 on level 4, 4 on level 5 and about 5 from level 6
-// (5, or 4 or 5, or 5 or 6), so a level is 12 to 40 cubbies; most kinds have 2 cubbies, the first
-// few of a level 3. About half the things start with something resting on them on levels 1 to 5
-// (46% to 53%), three in five on 6 to 10 (59% to 63%) and seven in ten on 11 and 12 (72%, 73%) (a
-// thing rests on another only where their models meet: deal() in js/logic.js).
+// level by level, never down, to 200 on level 12 (12 to 53 before), in 5 kinds at first, more on
+// every level but one (5, 7, 10, 11, 12, 14, 15, 16, 17, 17, 18) and 20 at the end (no two kinds in
+// a level share a main colour, and there are 20). Cubbies hold 3 things on levels 1 to 3, 3 or 4 on
+// level 4, 4 on level 5 and about 5 from level 6 (5, or 4 or 5, or 5 or 6), so a level is 12 to 40
+// cubbies; each kind has 2 or 3 of them (`per`; 4 for level 4's first kind, 1 for level 11's last).
+// About half the things start with something resting on them on levels 1 to 5 (46% to 53%), three
+// in five on 6 to 10 (59% to 63%) and seven in ten on 11 and 12 (73%, 72%) (a thing rests on
+// another only where their models meet: deal() in js/logic.js).
 // With 30 to 40 cubbies in a line, burying the first cubbies' things deep (a high `flip`, as the
-// small rooms did) leaves the reader next to no wins; the big rooms are made hard by `mess`, more
-// kinds and taller heaps instead, with the first cubbies' things mostly near the top.
+// small rooms did) leaves the reader next to no wins; the big rooms are made hard by many kinds and
+// taller heaps instead, with the first cubbies' things mostly near the top and little `mess`.
 // Rooms are the 3D scenery (ROOMS in js/models.js, drawn by js/render.js); kinds are the things
 // (KINDS in js/models.js). The room's furniture stands in the decorated margin outside the floor,
 // so `keep` (cells kept clear for furniture on the floor, the first its corner) is empty.
