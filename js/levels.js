@@ -19,7 +19,7 @@
 // Cubbies hold 3 things on levels 1 to 3, 3 or 4 on level 4, 4 on level 5 and about 5 from level 6
 // (5, or 4 or 5, or 5 or 6), so a level is 12 to 40 cubbies; most kinds have 2 cubbies, the first
 // few of a level 3. About half the things start with something resting on them on levels 1 to 5
-// (46% to 50%), three in five on 6 to 10 (59% to 65%) and seven in ten on 11 and 12 (72%, 73%) (a
+// (46% to 53%), three in five on 6 to 10 (59% to 63%) and seven in ten on 11 and 12 (72%, 73%) (a
 // thing rests on another only where their models meet: deal() in js/logic.js).
 // With 30 to 40 cubbies in a line, burying the first cubbies' things deep (a high `flip`, as the
 // small rooms did) leaves the reader next to no wins; the big rooms are made hard by `mess`, more
@@ -30,7 +30,7 @@
 export const LEVELS = [
   { name: 'Bedroom', room: 'bedroom', kinds: ['book', 'sock', 'teddy', 'ball', 'duck'], per: [3, 3, 2, 2, 2], size: 3, open: 3, basket: 6,
     grid: [9, 9], piles: 4, layers: 3, flip: 0, mess: 0.3, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.97, 1], helped: [0.97, 1], seed: 2 },
+    helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.97, 1], helped: [0.97, 1], seed: 1 },
   { name: 'Playroom', room: 'playroom', kinds: ['duck', 'block', 'ball', 'train', 'robot', 'teddy', 'car'], per: [3, 3, 3, 3, 2, 2, 2], size: 3, open: 3, basket: 6,
     grid: [9, 9], piles: 9, layers: 3, flip: 0.2, mess: 0.4, keep: [],
     helpers: { lamp: 3, undo: 3, tongs: 1, slot: 1 }, needs: 0, reader: [0.9, 1], helped: [0.95, 1], seed: 25 },
@@ -57,7 +57,7 @@ export const LEVELS = [
     helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.03, 0.25], helped: [0.5, 0.9], seed: 4 },
   { name: 'Greenhouse', room: 'greenhouse', kinds: ['plant', 'apple', 'bottle', 'duck', 'mug', 'clock', 'cap', 'ball', 'train', 'dinosaur', 'kite', 'teapot', 'seashell', 'book', 'rocket', 'piggy', 'teddy'], per: [3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], size: 5, open: 3, basket: 5,
     grid: [11, 10], piles: 10, layers: 5, flip: 0, mess: 0.05, keep: [],
-    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.15, 0.4], helped: [0.55, 0.95], seed: 32 },
+    helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.15, 0.4], helped: [0.55, 0.95], seed: 6 },
   { name: 'Beach hut', room: 'beach', kinds: ['ball', 'duck', 'cap', 'shoe', 'bottle', 'donut', 'apple', 'rocket', 'seashell', 'kite', 'book', 'teddy', 'dinosaur', 'plant', 'train', 'trumpet', 'headphones', 'robot'], per: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1], size: [5, 6], open: 3, basket: 5,
     grid: [11, 10], piles: 10, layers: 6, flip: 0, mess: 0.1, keep: [],
     helpers: { lamp: 3, undo: 3, tongs: 2, slot: 1 }, needs: 0, reader: [0.02, 0.2], helped: [0.45, 0.85], seed: 38 },
